@@ -1109,6 +1109,8 @@ internal fun newCanvasDecoder(context: Context): ExoPlayer {
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            .setMaxVideoSize(720, 720)
+            .setMaxVideoBitrate(if (AppSettings.meteredConnection.value == true) 600_000 else 1_500_000)
             .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
             .build()
         return player

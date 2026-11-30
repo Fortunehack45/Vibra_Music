@@ -3941,6 +3941,12 @@ class PlaybackService : MediaLibraryService() {
      * instead — see [adoptCachedTrack] and [QualityUpgrade.adoptUnresolved].
      */
     private fun lookForBetterCopy(player: ExoPlayer) {
+        if (AppSettings.meteredConnection.value == true &&
+            (AppSettings.effectiveAudioQuality == com.fortune.vibramusic.data.settings.AudioQuality.LOW ||
+                AppSettings.effectiveAudioQuality == com.fortune.vibramusic.data.settings.AudioQuality.MEDIUM)
+        ) {
+            return
+        }
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
@@ -6459,9 +6465,14 @@ class PlaybackService : MediaLibraryService() {
 
     private fun warmLoudnessFigures(exoPlayer: ExoPlayer) {
         if (!AppSettings.loudnessNormalization.value) return
-        val next = exoPlayer.nextMediaItemIndex
-            .takeIf { it != C.INDEX_UNSET && it < exoPlayer.mediaItemCount }
-            ?.let(exoPlayer::getMediaItemAt)
+        val metered = AppSettings.meteredConnection.value == true
+        val next = if (metered) {
+            null
+        } else {
+            exoPlayer.nextMediaItemIndex
+                .takeIf { it != C.INDEX_UNSET && it < exoPlayer.mediaItemCount }
+                ?.let(exoPlayer::getMediaItemAt)
+        }
         val now = SystemClock.elapsedRealtime()
         for (item in listOfNotNull(exoPlayer.currentMediaItem, next)) {
             val id = item.mediaId
@@ -8370,16 +8381,16 @@ class PlaybackService : MediaLibraryService() {
         const val DISCORD_TEARDOWN_TIMEOUT_MS = 3_000L
 
         /** Upper bound per range; [PlayerClient.rangeBytesFor] narrows it per client. */
-        const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024
+        const val STREAM_CHUNK_BYTES = 512L * 1024
 
         /** Shortest gap "skip silence" is allowed to touch. */
         const val MIN_SILENCE_US = 1_000_000L
 
-        /** Past any song, so the byte ceiling is what stops loading. */
-        const val FAR_BUFFER_MS = 15 * 60 * 1000
+        /** Rolling forward buffer window so skipped tracks do not pre-download the entire song. */
+        const val FAR_BUFFER_MS = 60 * 1000
 
-        /** ~6 minutes at 160kbps: a whole track, for all but the longest. */
-        const val FAR_BUFFER_BYTES = 8 * 1024 * 1024
+        /** ~2 minutes at 128kbps / ~4 minutes at 64kbps: avoids downloading full tracks upfront on mobile data. */
+        const val FAR_BUFFER_BYTES = 2 * 1024 * 1024
 
         /**
          * A short nudge backwards, and no more: this shares the byte ceiling

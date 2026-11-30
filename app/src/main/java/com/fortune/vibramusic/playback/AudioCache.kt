@@ -85,7 +85,9 @@ object AudioCache {
      * streams, without spending the listener's data on a track they may well
      * skip past.
      */
-    private const val PRELOAD_BYTES = 1L * 1024 * 1024
+    private const val PRELOAD_BYTES = 512L * 1024
+    private const val METERED_PRELOAD_BYTES = 256L * 1024
+    private const val METERED_PREFETCH_DELAY_MS = 15_000L
 
     /**
      * Size of each range the whole-track fetch asks for.
@@ -638,13 +640,18 @@ object AudioCache {
                 val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube
                 if (cacheBytes) {
                     launch(TrackLog.about(next)) {
-                        delay(PREFETCH_DELAY_MS)
-                        fetch(next, 0, PRELOAD_BYTES)
-                        fetchWhole(next)
+                        val metered = AppSettings.meteredConnection.value == true
+                        delay(if (metered) METERED_PREFETCH_DELAY_MS else PREFETCH_DELAY_MS)
+                        val preloadBytes = if (metered) METERED_PRELOAD_BYTES else PRELOAD_BYTES
+                        fetch(next, 0, preloadBytes)
+                        if (AppSettings.meteredConnection.value != true) {
+                            fetchWhole(next)
+                        }
                     }
                 }
                 launch {
                     delay(PREFETCH_DELAY_MS)
+                    if (AppSettings.meteredConnection.value == true) return@launch
                     for (id in videoIds.take(QUEUE_LOOKAHEAD + 1).let { if (cacheBytes) it.drop(1) else it }) {
                         // A track already pinned to another source has no use
                         // for a YouTube URL: nothing will ask for one, and

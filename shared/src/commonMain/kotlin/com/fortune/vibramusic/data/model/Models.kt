@@ -275,13 +275,13 @@ private val SIZE_HINT = Regex("""w\d+-h\d+""")
  * Rounded up, and one value for every row in the app rather than one per
  * row height, so they share a cache entry instead of each fetching its own.
  */
-const val ROW_ART_PX = 160
+const val ROW_ART_PX = 120
 
-/** Artwork for a shelf card: 166dp wide, so a little under 450px at 3x. */
-const val CARD_ART_PX = 480
+/** Artwork for a shelf card: compact for minimal data usage while staying sharp on mobile screens. */
+const val CARD_ART_PX = 360
 
-/** Artwork for a page header, drawn near enough full width. */
-const val HEADER_ART_PX = 720
+/** Artwork for a page header, unified with notification and player art so all three share one cache entry. */
+const val HEADER_ART_PX = 544
 
 /**
  * Artwork handed to the media session — the lock screen, the notification,
@@ -291,17 +291,11 @@ const val HEADER_ART_PX = 720
 const val NOTIFICATION_ART_PX = 544
 
 /**
- * Artwork for the full player — the sleeve and the full-bleed banner both, and
- * the largest rung on the ladder.
- *
- * Named here rather than left as a private constant in the player because the
- * home-screen widget picks its own size off this ladder, and a size only one
- * surface asks for is a cache entry only that surface fills. A large widget and
- * an open player were fetching the same cover twice at two sizes, and either
- * fetch could fail on its own — so the two could disagree about whether the
- * track had artwork at all.
+ * Artwork for the full player — unified with [NOTIFICATION_ART_PX] so the
+ * player, widget, and notification share a single cached image instead of
+ * downloading a second 1200px copy (~10x larger) on every track change.
  */
-const val PLAYER_ART_PX = 1200
+const val PLAYER_ART_PX = 544
 const val PLAYER_ART_MEMORY_CACHE_KEY_EXTRA = "vibramusic_player_art_px"
 
 enum class BrowseType { ALBUM, ARTIST, PLAYLIST, PODCAST_SHOW, OTHER }

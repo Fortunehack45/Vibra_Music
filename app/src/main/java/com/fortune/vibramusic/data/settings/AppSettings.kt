@@ -462,7 +462,7 @@ object AppSettings {
      * That is the shape of the reported 8GB day: still art costs nothing
      * here and stays up regardless of this setting.
      */
-    val canvasOverCellular = MutableStateFlow(true)
+    val canvasOverCellular = MutableStateFlow(false)
 
     val disableSpotifyCanvas = MutableStateFlow(false)
 
@@ -1016,19 +1016,27 @@ object AppSettings {
             reduceAnimation.value = false
             reduceDynamicBlur.value = false
         }
-        // Migrate Canvas defaults for v52+ so even users who had it disabled in previous builds have it ON by default:
+        // Migrate Canvas defaults for v52+ and ensure cellular data saver defaults are enforced:
         if (!prefs.getBoolean(KEY_MIGRATED_CANVAS_V52, false)) {
             prefs.edit()
                 .putBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, true)
                 .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
-                .putBoolean(KEY_CANVAS_OVER_CELLULAR, true)
+                .putBoolean(KEY_CANVAS_OVER_CELLULAR, false)
                 .putBoolean(KEY_ANIMATED_CANVAS, true)
                 .putBoolean(KEY_MIGRATED_CANVAS_V52, true)
                 .apply()
         }
+        if (!prefs.getBoolean("migrated_cellular_data_saver_v1", false)) {
+            prefs.edit()
+                .putBoolean(KEY_CANVAS_OVER_CELLULAR, false)
+                .putString(KEY_QUALITY_CELLULAR, AudioQuality.LOW.name)
+                .putBoolean("migrated_cellular_data_saver_v1", true)
+                .apply()
+            audioQualityCellular.value = AudioQuality.LOW
+        }
 
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
-        canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, true)
+        canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
         disableSpotifyCanvas.value = prefs.getBoolean(KEY_DISABLE_SPOTIFY_CANVAS, false)
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         prioritizeSpotifyCanvas.value = prefs.getBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, true)
@@ -1216,9 +1224,13 @@ object AppSettings {
     private fun watchConnection(context: Context) {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
         val refresh = {
-            meteredConnection.value = runCatching {
+            val next = runCatching {
                 if (manager.activeNetwork == null) null else manager.isActiveNetworkMetered
             }.getOrNull()
+            if (meteredConnection.value != next) {
+                meteredConnection.value = next
+                com.fortune.vibramusic.data.innertube.StreamResolver.forgetResolved()
+            }
         }
         refresh()
         runCatching {
@@ -1253,11 +1265,13 @@ object AppSettings {
     fun setAudioQualityWifi(value: AudioQuality) {
         audioQualityWifi.value = value
         prefs.edit().putString(KEY_QUALITY_WIFI, value.name).apply()
+        com.fortune.vibramusic.data.innertube.StreamResolver.forgetResolved()
     }
 
     fun setAudioQualityCellular(value: AudioQuality) {
         audioQualityCellular.value = value
         prefs.edit().putString(KEY_QUALITY_CELLULAR, value.name).apply()
+        com.fortune.vibramusic.data.innertube.StreamResolver.forgetResolved()
     }
 
     fun setUpgradeLengthSlackSeconds(value: Int) {

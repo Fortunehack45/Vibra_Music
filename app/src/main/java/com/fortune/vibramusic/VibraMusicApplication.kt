@@ -197,6 +197,7 @@ class VibraMusicApplication : Application(), SingletonImageLoader.Factory {
         }.onFailure { Log.e("VibraMusic", "Failed to install AppUi", it) }
         runCatching { com.fortune.vibramusic.download.PlaylistSync.init(this) }.onFailure { Log.w("VibraMusic", "Failed to init PlaylistSync", it) }
         runCatching { com.fortune.vibramusic.data.backup.DriveBackup.init(this) }.onFailure { Log.w("VibraMusic", "Failed to init DriveBackup", it) }
+        com.fortune.vibramusic.data.innertube.StreamResolver.maxKbps = { AppSettings.effectiveAudioQuality.maxKbps }
         com.fortune.vibramusic.data.innertube.StreamResolver.premiumAudio = { AppSettings.youtubePremiumAudio.value }
         com.fortune.vibramusic.data.canvas.TokenProvider.current = com.fortune.vibramusic.data.canvas.DefaultTokenProvider
 

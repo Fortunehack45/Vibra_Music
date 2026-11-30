@@ -404,21 +404,24 @@ fun DetailScreen(
     val downloadedTint = palette.accent.takeUnless { page.browseId.startsWith("local:") }
 
     val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
+    val meteredConnection by AppSettings.meteredConnection.collectAsStateWithLifecycle()
+    val canvasAllowedNow = canvasEnabled && (meteredConnection != true || canvasOverCellular)
     val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by AppSettings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
     var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas) {
+    LaunchedEffect(page.browseId, page.title, credit, canvasAllowedNow, prioritizeSpotifyCanvas) {
         if (isArtist) return@LaunchedEffect
-        if (!canvasEnabled || page.type != BrowseType.ALBUM) {
+        if (!canvasAllowedNow || page.type != BrowseType.ALBUM) {
             canvas = null
             return@LaunchedEffect
         }
         canvas = CanvasRepository.canvasForAlbum(page.title, credit) ?: canvas
     }
     val artistVideo = appleArt?.videoUrl
-    LaunchedEffect(artistVideo, canvasEnabled) {
-        if (isArtist) canvas = artistVideo?.takeIf { canvasEnabled }?.let { CanvasArtwork(url = it) }
+    LaunchedEffect(artistVideo, canvasAllowedNow) {
+        if (isArtist) canvas = artistVideo?.takeIf { canvasAllowedNow }?.let { CanvasArtwork(url = it) }
     }
 
     val searchStop = with(LocalDensity.current) { topBarContentPadding().roundToPx() }

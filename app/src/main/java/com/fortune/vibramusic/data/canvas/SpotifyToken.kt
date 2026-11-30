@@ -76,10 +76,13 @@ internal object SpotifyToken {
         appContext = context.applicationContext
     }
 
-    /** Pre-warms the token asynchronously in the background so it is instantly available when music plays. */
+    /** Pre-warms the token asynchronously in the background when Canvas is active on an allowed connection. */
     fun warmUp() {
         CoroutineScope(Dispatchers.IO).launch {
             delay(10_000L)
+            if (!AppSettings.animatedCanvas.value || AppSettings.disableSpotifyCanvas.value) return@launch
+            if (AppSettings.meteredConnection.value == true && !AppSettings.canvasOverCellular.value) return@launch
+            if (AppSettings.spotifySpdcToken.value.isBlank()) return@launch
             runCatching { accessToken() }
         }
     }

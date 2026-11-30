@@ -790,7 +790,7 @@ object StreamResolver {
     private fun probe(url: String): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
-        val end = minOf(start + PlayerClient.rangeBytesFor(url), length ?: Long.MAX_VALUE) - 1
+        val end = minOf(start + PROBE_RANGE_BYTES, length ?: Long.MAX_VALUE) - 1
         val builder = okhttp3.Request.Builder().url(url)
             .header("Range", "bytes=$start-$end")
         mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
@@ -849,6 +849,9 @@ object StreamResolver {
 
     /** How much of the answer must actually arrive, to catch a stalled body. */
     private const val PROBE_READ_BYTES = 16L * 1024
+
+    /** Keep the probe range small so validating a stream URL does not waste up to 1 MiB of uncached data. */
+    private const val PROBE_RANGE_BYTES = 32L * 1024
 
     /**
      * A URL that [probe] cleared has been refused while actually playing.

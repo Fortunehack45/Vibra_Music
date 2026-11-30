@@ -1061,12 +1061,6 @@
 
     <string name="song_added_to_queue">Song added to queue</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
     <string name="open_lyrics">Lyrics</string>
 
     <string name="audio_output">Audio output</string>
@@ -1351,8 +1345,8 @@
     <string name="hide_status_bar_in_player_subtitle">Ẩn đồng hồ, pin và biểu tượng thông báo khi trình phát chính đang mở</string>
     <string name="radio">Radio</string>
 
-    <string name="show_best_part">Best Part button</string>
-    <string name="show_best_part_subtitle">A button on the artwork that skips to the part of the song people replay most</string>
+    <string name="show_best_part">Nút Đoạn hay nhất</string>
+    <string name="show_best_part_subtitle">Nút trên ảnh bìa để nhảy tới đoạn được nghe lại nhiều nhất của bài hát</string>
     <string name="best_part">Best Part</string>
     <string name="best_part_description">Skip to the best part</string>
     <string name="disable_spotify_canvas">Tắt Spotify Canvas</string>
@@ -1379,10 +1373,10 @@
     <string name="chinese_simplified">Tiếng Trung (Giản thể)</string>
     <string name="chinese_traditional">Tiếng Trung (Phồn thể)</string>
     <string name="korean">Tiếng Hàn</string>
-    <string name="automix_art_transition">Art transition</string>
-    <string name="automix_art_transition_subtitle">Smoothly blends cover art between tracks during AutoMix.</string>
-    <string name="automix_mini_art_transition">Mini-player art transition</string>
-    <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during AutoMix.</string>
+    <string name="automix_art_transition">Chuyển ảnh bìa</string>
+    <string name="automix_art_transition_subtitle">Chuyển mượt ảnh bìa giữa các bài khi dùng AutoMix.</string>
+    <string name="automix_mini_art_transition">Chuyển ảnh bìa trên trình phát mini</string>
+    <string name="automix_mini_art_transition_subtitle">Hiển thị hiệu ứng chuyển ảnh bìa trên trình phát mini khi dùng AutoMix.</string>
     <string name="show_listen_together_button">Hiện nút Listen together</string>
     <string name="show_listen_together_button_subtitle">Khi tắt, trình phát chỉ hiện nút đầu ra âm thanh giữa lời bài hát và hàng đợi</string>
     <string name="font">Phông chữ</string>
@@ -1604,63 +1598,58 @@
     <string name="drive_backup_row_subtitle">Sao lưu và đồng bộ Replay trên mọi thiết bị</string>
     <string name="drive_over_cellular">Đồng bộ qua dữ liệu di động</string>
     <string name="drive_over_cellular_subtitle">Khi tắt, đồng bộ tự động sẽ chờ Wi-Fi</string>
-    <string name="replay_year_open">Open your Replay %1$s</string>
-    <string name="replay_year_building">Building your year…</string>
-    <string name="replay_year_opener_start">Your</string>
-    <string name="replay_year_opener_end">in Vibra Music</string>
-    <string name="replay_year_opener_detail">Let’s look back at what you played.</string>
-    <string name="replay_year_minutes_start">This year you listened for</string>
+    <string name="replay_year_open">Mở Replay %1$s của bạn</string>
+    <string name="replay_year_building">Đang tổng hợp năm của bạn…</string>
+    <string name="replay_year_opener_start">Năm</string>
+    <string name="replay_year_opener_end">của bạn trên Vibra Music</string>
+    <string name="replay_year_opener_detail">Cùng nhìn lại những gì bạn đã nghe.</string>
+    <string name="replay_year_minutes_start">Năm nay bạn đã nghe nhạc trong</string>
     <plurals name="replay_year_minutes_word">
-        <item quantity="one">minute</item>
-        <item quantity="other">minutes</item>
+        <item quantity="other">phút</item>
     </plurals>
-    <string name="replay_year_minutes_days_start">That’s</string>
-    <string name="replay_year_minutes_days_value">%1$s days</string>
-    <string name="replay_year_minutes_hours_value">%1$s hours</string>
-    <string name="replay_year_minutes_days_end">of music.</string>
-    <string name="replay_year_busiest_start">Your biggest day was</string>
-    <string name="replay_year_busiest_minutes">%1$s minutes of music in one day</string>
-    <string name="replay_year_busiest_song">Mostly %1$s</string>
-    <string name="replay_year_clock_start">You came alive around</string>
-    <string name="replay_year_night_owl">Night Owl</string>
-    <string name="replay_year_night_owl_detail">So much of your listening happened after 10 pm.</string>
-    <string name="replay_year_early_bird">Early Riser</string>
-    <string name="replay_year_early_bird_detail">Your days started with music before 10 am.</string>
-    <string name="replay_year_golden_hour">Golden Hour</string>
-    <string name="replay_year_golden_hour_detail">Evenings were when the music came out.</string>
-    <string name="replay_year_daytime">Daytime Drifter</string>
-    <string name="replay_year_daytime_detail">You kept the music going through the day.</string>
-    <string name="replay_year_all_day">Around the Clock</string>
-    <string name="replay_year_all_day_detail">Morning, noon or night, something was playing.</string>
-    <string name="replay_year_genres_start">Your sound this year</string>
-    <string name="replay_year_artist_start">Your top artist this year was…</string>
-    <string name="replay_year_minutes_together">%1$s minutes together</string>
-    <string name="replay_year_top_artists">Your top artists</string>
-    <string name="replay_year_song_start">And your song of the year…</string>
+    <string name="replay_year_minutes_days_start">Tức là</string>
+    <string name="replay_year_minutes_days_value">%1$s ngày</string>
+    <string name="replay_year_minutes_hours_value">%1$s giờ</string>
+    <string name="replay_year_minutes_days_end">âm nhạc.</string>
+    <string name="replay_year_busiest_start">Ngày nghe nhiều nhất của bạn là</string>
+    <string name="replay_year_busiest_minutes">%1$s phút nghe nhạc trong một ngày</string>
+    <string name="replay_year_busiest_song">Chủ yếu là %1$s</string>
+    <string name="replay_year_clock_start">Bạn sôi nổi nhất vào khoảng</string>
+    <string name="replay_year_night_owl">Cú đêm</string>
+    <string name="replay_year_night_owl_detail">Phần lớn thời gian nghe của bạn là sau 22 giờ.</string>
+    <string name="replay_year_early_bird">Người dậy sớm</string>
+    <string name="replay_year_early_bird_detail">Ngày của bạn bắt đầu bằng âm nhạc trước 10 giờ sáng.</string>
+    <string name="replay_year_golden_hour">Giờ vàng</string>
+    <string name="replay_year_golden_hour_detail">Buổi tối là lúc âm nhạc vang lên.</string>
+    <string name="replay_year_daytime">Kẻ mơ mộng ban ngày</string>
+    <string name="replay_year_daytime_detail">Bạn để nhạc chạy suốt cả ngày.</string>
+    <string name="replay_year_all_day">Suốt ngày đêm</string>
+    <string name="replay_year_all_day_detail">Sáng, trưa hay tối, lúc nào cũng có nhạc.</string>
+    <string name="replay_year_genres_start">Âm thanh của bạn năm nay</string>
+    <string name="replay_year_artist_start">Nghệ sĩ hàng đầu của bạn năm nay là…</string>
+    <string name="replay_year_minutes_together">%1$s phút bên nhau</string>
+    <string name="replay_year_top_artists">Nghệ sĩ hàng đầu của bạn</string>
+    <string name="replay_year_song_start">Và bài hát của năm của bạn…</string>
     <plurals name="replay_year_played_times">
-        <item quantity="one">Played %1$s time</item>
-        <item quantity="other">Played %1$s times</item>
+        <item quantity="other">Đã phát %1$s lần</item>
     </plurals>
-    <string name="replay_year_top_songs">The rest of your top songs</string>
-    <string name="replay_year_albums">Albums you lived in</string>
-    <string name="replay_year_months">Your year, month by month</string>
-    <string name="replay_year_discovery_start">This year you explored</string>
+    <string name="replay_year_top_songs">Các bài hát hàng đầu còn lại</string>
+    <string name="replay_year_albums">Những album bạn đắm chìm</string>
+    <string name="replay_year_months">Năm của bạn, từng tháng một</string>
+    <string name="replay_year_discovery_start">Năm nay bạn đã khám phá</string>
     <plurals name="replay_year_songs_word">
-        <item quantity="one">song</item>
-        <item quantity="other">songs</item>
+        <item quantity="other">bài hát</item>
     </plurals>
     <plurals name="replay_year_artists_word">
-        <item quantity="one">artist</item>
-        <item quantity="other">artists</item>
+        <item quantity="other">nghệ sĩ</item>
     </plurals>
     <plurals name="replay_year_albums_word">
-        <item quantity="one">album</item>
-        <item quantity="other">albums</item>
+        <item quantity="other">album</item>
     </plurals>
-    <string name="replay_year_summary_title">Your %1$s</string>
-    <string name="replay_year_summary_artists">Top artists</string>
-    <string name="replay_year_summary_songs">Top songs</string>
-    <string name="replay_year_summary_minutes">Minutes listened</string>
-    <string name="replay_year_mute">Mute the story</string>
-    <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_summary_title">%1$s của bạn</string>
+    <string name="replay_year_summary_artists">Nghệ sĩ hàng đầu</string>
+    <string name="replay_year_summary_songs">Bài hát hàng đầu</string>
+    <string name="replay_year_summary_minutes">Số phút đã nghe</string>
+    <string name="replay_year_mute">Tắt tiếng câu chuyện</string>
+    <string name="replay_year_unmute">Bật tiếng câu chuyện</string>
 </resources>

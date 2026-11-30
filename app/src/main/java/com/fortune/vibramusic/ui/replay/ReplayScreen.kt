@@ -1,5 +1,7 @@
 package com.fortune.vibramusic.ui.replay
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -269,30 +271,59 @@ private fun Heading(state: ReplayState, onPeriodChange: (ReplayPeriod) -> Unit, 
             color = textColor.copy(alpha = 0.6f),
         )
         Spacer(Modifier.height(14.dp))
-        PeriodPicker(state.period, onPeriodChange)
+        PeriodPicker(state.period, onPeriodChange, dark)
         Spacer(Modifier.height(18.dp))
     }
 }
 
 /**
- * The three stretches a Replay can cover.
+ * The four stretches a Replay can cover.
  *
- * Months and years rather than a date range, because that is the granularity the
+ * Weeks and months rather than a date range, because that is the granularity the
  * listening is actually kept at — see [com.fortune.vibramusic.data.stats.ListeningStats].
  * A "last 30 days" chip would have to be answered from monthly totals, which
  * would make it a lie for the first thirty days of every month.
  */
 @Composable
-private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Unit) {
+private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Unit, dark: Boolean) {
     val context = LocalContext.current
-    val options = remember(context) { ReplayPeriod.entries.map { it.localizedChip(context) } }
-    val selectedIndex = ReplayPeriod.entries.indexOf(selected).coerceAtLeast(0)
-    PillSegmentedControl(
-        options = options,
-        selectedIndex = selectedIndex,
-        onSelect = { index -> onSelect(ReplayPeriod.entries[index]) },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    val textColor = if (dark) Color.White else Color.Black
+    // Four equal shares of the full width, each held to one line. Sized to
+    // their labels instead, the chips ran past the edge on a narrow phone and
+    // the last was squeezed into whatever was left, one letter to a line.
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(textColor.copy(alpha = 0.10f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        ReplayPeriod.entries.forEach { period ->
+            val active = period == selected
+            val background by animateColorAsState(
+                if (active) textColor.copy(alpha = 0.92f) else Color.Transparent,
+                tween(160),
+                label = "periodChip",
+            )
+            Text(
+                text = period.localizedTab(context),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.W700,
+                color = if (active) if (dark) Color.Black else Color.White else textColor.copy(alpha = 0.75f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(background)
+                    .clickable { onSelect(period) }
+                    .padding(horizontal = 6.dp, vertical = 9.dp),
+            )
+        }
+    }
 }
 
 // -- The cards ---------------------------------------------------------------

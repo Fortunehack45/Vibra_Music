@@ -2,6 +2,8 @@
 
 import com.fortune.vibramusic.data.Http
 import com.fortune.vibramusic.data.TrackLog
+import com.fortune.vibramusic.data.sources.cleartextPermitted
+import com.fortune.vibramusic.data.sources.readBounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -80,6 +82,11 @@ object SourceFormats {
         if (url.toHttpUrlOrNull() == null) {
             return@withContext Result.success(
                 DetectedFormat.Unsupported("That is not a web address Siren Music can open"),
+            )
+        }
+        if (url.startsWith("http://", ignoreCase = true) && !cleartextPermitted(url)) {
+            return@withContext Result.success(
+                DetectedFormat.Unsupported("Source URLs must use HTTPS; plain HTTP is blocked by this build's network policy"),
             )
         }
 
@@ -212,15 +219,19 @@ object SourceFormats {
             .header("Accept", "application/json")
             .header("User-Agent", "Siren Music")
             .build()
-        Http.client.newCall(request).execute().use { response ->
+        Http.transportClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 if (response.code >= 500) throw AddonUnavailable("HTTP ${response.code}")
                 throw AddonException("HTTP ${response.code}")
             }
-            response.body?.string()?.takeIf { it.isNotBlank() }
+            val body = response.body ?: throw AddonException("Empty response")
+            val bytes = body.byteStream().use { readBounded(it, MAX_INDEX_BYTES) }
+            bytes.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
                 ?: throw AddonException("Empty response")
         }
     }.onFailure {
         TrackLog.d(TAG, "identify(${AddonClient.redact(url)}) failed: ${it.message}")
     }
+
+    private const val MAX_INDEX_BYTES = 2L * 1024 * 1024
 }

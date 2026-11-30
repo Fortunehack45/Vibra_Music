@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import com.fortune.vibramusic.VibraMusicApplication
 import com.fortune.vibramusic.BuildConfig
+import com.fortune.vibramusic.auth.EncryptedPrefs
 import com.fortune.vibramusic.data.DebugLog as Log
 import com.fortune.vibramusic.data.settings.AppSettings
 import io.ktor.client.HttpClient
@@ -659,13 +660,45 @@ object ListenTogether {
     }
 
     private lateinit var prefs: SharedPreferences
+    private lateinit var appContext: Context
     private var token: String? = null
+
+    /**
+     * The party token is a bearer credential — presenting it is what rejoins a
+     * membership now — so it is kept in the Keystore-backed store rather than in
+     * plain preferences, and a copy left by an earlier build is migrated out of
+     * the plain one on first read.
+     *
+     * There is deliberately no plaintext fallback: when the Keystore is
+     * unavailable the token is simply not persisted, and the next join starts a
+     * fresh membership instead of leaving a credential readable on disk.
+     */
+    private fun readStoredToken(): String? {
+        val legacy = prefs.getString(KEY_TOKEN, null)
+        val secure = EncryptedPrefs.openSecure(appContext, SECRET_PREFS)
+        if (legacy != null) {
+            prefs.edit().remove(KEY_TOKEN).apply()
+            secure?.edit()?.putString(KEY_TOKEN, legacy)?.apply()
+            return legacy
+        }
+        return secure?.getString(KEY_TOKEN, null)
+    }
+
+    private fun writeStoredToken(value: String?) {
+        val secure = EncryptedPrefs.openSecure(appContext, SECRET_PREFS) ?: return
+        if (value == null) {
+            secure.edit().remove(KEY_TOKEN).apply()
+        } else if (!secure.edit().putString(KEY_TOKEN, value).commit()) {
+            Log.w(TAG, "could not store the party token")
+        }
+    }
 
     @Volatile
     private var session: DefaultClientWebSocketSession? = null
     private var socketJob: Job? = null
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val rawSaved = prefs.getString(KEY_SERVER, null)?.trim().orEmpty()
         var normalizedSaved = when (val res = parseAndNormalizeServerUrl(rawSaved)) {
@@ -694,8 +727,9 @@ object ListenTogether {
         }
 
         val code = prefs.getString(KEY_CODE, null)
-        val saved = prefs.getString(KEY_TOKEN, null)
-        prefs.edit().remove(KEY_CODE).remove(KEY_TOKEN).apply()
+        val saved = readStoredToken()
+        prefs.edit().remove(KEY_CODE).apply()
+        writeStoredToken(null)
         if (!code.isNullOrBlank() && !saved.isNullOrBlank()) {
             releaseStaleSlot(code, saved)
         }
@@ -836,7 +870,7 @@ object ListenTogether {
     }
 
     private suspend fun doCreateOnServer(serverBase: String, nickname: String, maxMembers: Int): String {
-        val who = identity(nickname) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
+        val who = identity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
         if (serverBase.isBlank()) throw PartyException("no_server", "Set the party server address first.")
         val initialTrack = currentTrackProvider?.invoke()
         val membership = post(
@@ -851,10 +885,8 @@ object ListenTogether {
         withContext(NonCancellable) {
             activePartyServerBase = serverBase
             token = membership.token
-            prefs.edit()
-                .putString(KEY_CODE, membership.code)
-                .putString(KEY_TOKEN, membership.token)
-                .apply()
+            prefs.edit().putString(KEY_CODE, membership.code).apply()
+            writeStoredToken(membership.token)
             clock.reset()
             _state.value = State(
                 code = membership.code,
@@ -909,7 +941,7 @@ object ListenTogether {
     }
 
     private suspend fun doJoinOnServer(serverBase: String, code: String, nickname: String): String {
-        val who = identity(nickname) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
+        val who = identity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
         if (serverBase.isBlank()) throw PartyException("no_server", "Set the party server address first.")
         val cleaned = normaliseCode(code)
         if (cleaned.length != CODE_LENGTH) {
@@ -919,15 +951,14 @@ object ListenTogether {
         val membership = post(
             "$serverBase/api/parties/$cleaned/join",
             JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
+            storedTokenFor(cleaned),
         )
 
         withContext(NonCancellable) {
             activePartyServerBase = serverBase
             token = membership.token
-            prefs.edit()
-                .putString(KEY_CODE, membership.code)
-                .putString(KEY_TOKEN, membership.token)
-                .apply()
+            prefs.edit().putString(KEY_CODE, membership.code).apply()
+            writeStoredToken(membership.token)
             clock.reset()
             _state.value = State(
                 code = membership.code,
@@ -973,13 +1004,6 @@ object ListenTogether {
         nickname: String = nickname(),
     ): SwitchPartyResult = switchMutex.withLock {
         withContext(Dispatchers.IO) {
-            val who = identity(nickname)
-                ?: return@withContext if (_state.value.inParty) {
-                    SwitchPartyResult.TargetFailedRecovered(_state.value.code.orEmpty(), "Sign in to listen together.")
-                } else {
-                    SwitchPartyResult.TargetFailedNoParty("Sign in to listen together.")
-                }
-
             val normTarget = when (val res = parseAndNormalizeServerUrl(targetCustomServer)) {
                 is ServerUrlValidationResult.Valid -> res.normalizedUrl
                 is ServerUrlValidationResult.Invalid -> return@withContext if (_state.value.inParty) {
@@ -997,6 +1021,13 @@ object ListenTogether {
                     SwitchPartyResult.TargetFailedNoParty("Target server address is invalid or missing.")
                 }
             }
+
+            val who = identity(nickname, targetBase)
+                ?: return@withContext if (_state.value.inParty) {
+                    SwitchPartyResult.TargetFailedRecovered(_state.value.code.orEmpty(), "Sign in to listen together.")
+                } else {
+                    SwitchPartyResult.TargetFailedNoParty("Sign in to listen together.")
+                }
 
             val cleanedTargetCode = normaliseCode(targetCode)
             if (cleanedTargetCode.length != CODE_LENGTH) {
@@ -1025,6 +1056,7 @@ object ListenTogether {
                 post(
                     "$targetBase/api/parties/$cleanedTargetCode/join",
                     JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
+                    storedTokenFor(cleanedTargetCode),
                 )
             }
 
@@ -1060,10 +1092,8 @@ object ListenTogether {
 
                 // Commit new party session
                 token = membership.token
-                prefs.edit()
-                    .putString(KEY_CODE, membership.code)
-                    .putString(KEY_TOKEN, membership.token)
-                    .apply()
+                prefs.edit().putString(KEY_CODE, membership.code).apply()
+                writeStoredToken(membership.token)
                 clock.reset()
                 _state.value = State(
                     code = membership.code,
@@ -1095,7 +1125,8 @@ object ListenTogether {
             clock.reset()
             token = null
             activePartyServerBase = null
-            prefs.edit().remove(KEY_CODE).remove(KEY_TOKEN).apply()
+            prefs.edit().remove(KEY_CODE).apply()
+            writeStoredToken(null)
             _state.value = State()
             if (code != null && held != null) {
                 releaseStaleSlotOnServer(currentServer, code, held)
@@ -1502,7 +1533,10 @@ object ListenTogether {
      * which Google account it stands for, and a party server that accumulated
      * real account identifiers would be holding something it has no use for.
      */
-    private fun identity(nickname: String = nickname()): Identity? {
+    private fun identity(
+        nickname: String = nickname(),
+        serverBase: String = activePartyServerBase ?: resolveHttpBase(effectiveIdleServerBase()),
+    ): Identity? {
         val store = VibraMusicApplication.authStore
         if (!store.isSignedIn) return null
         val account = store.activeSession ?: return null
@@ -1520,9 +1554,16 @@ object ListenTogether {
             rawAvatar.startsWith("http://") || rawAvatar.startsWith("https://") -> rawAvatar
             else -> null
         }
+        // Fail closed when secure pseudonym storage is unavailable. Never fall
+        // back to a raw account/device identifier or a plaintext key.
+        val secret = pseudonymSecret() ?: return null
         return Identity(
-            userId = sha256("${account.accountId}:${profile?.profileId.orEmpty()}").take(32),
-            deviceId = deviceId(),
+            userId = PartyPseudonyms.derive(
+                secret,
+                serverBase,
+                "user:${account.accountId}:${profile?.profileId.orEmpty()}",
+            ),
+            deviceId = PartyPseudonyms.derive(secret, serverBase, "device:${deviceId()}"),
             name = name,
             avatar = avatar,
         )
@@ -1611,6 +1652,41 @@ object ListenTogether {
         }
     }
 
+    /**
+     * Local derivation key for [PartyPseudonyms]. It is held in the same
+     * Keystore-backed store as the other credentials, with a one-time
+     * migration from the earlier plain preference. It never leaves the device
+     * and is backup-excluded; losing it only gives the party a new pseudonym.
+     */
+    private fun pseudonymSecret(): String? {
+        cachedPseudonymSecret?.let { return it }
+        // Serialised: canJoin()/myAvatarUrl() run on the UI thread while a
+        // create or join runs on IO. Two first-ever calls racing would each
+        // generate and commit their own key, and the loser's caller would
+        // build an identity from a key that was immediately overwritten — a
+        // host who created a party under pseudonym A, then rejoins as B.
+        // Cached once verified: every identity() reopening the encrypted
+        // store was a Keystore round trip, some of them during composition.
+        return synchronized(pseudonymSecretLock) {
+            cachedPseudonymSecret ?: run {
+                val secure = EncryptedPrefs.openSecure(appContext, SECRET_PREFS) ?: return@run null
+                PartySecretStore(
+                    readSecure = { secure.getString(KEY_PSEUDONYM_SECRET, null) },
+                    writeSecureVerified = { value ->
+                        secure.edit().putString(KEY_PSEUDONYM_SECRET, value).commit() &&
+                            secure.getString(KEY_PSEUDONYM_SECRET, null) == value
+                    },
+                    readLegacy = { prefs.getString(KEY_PSEUDONYM_SECRET, null) },
+                    removeLegacy = { prefs.edit().remove(KEY_PSEUDONYM_SECRET).apply() },
+                ).secretOrNull()
+            }?.also { cachedPseudonymSecret = it }
+        }
+    }
+
+    /** Verified pseudonym key; null until first read, and never cached as a failure. */
+    @Volatile private var cachedPseudonymSecret: String? = null
+    private val pseudonymSecretLock = Any()
+
     private fun recordActivity(entry: PartyActivity) {
         val next = (listOf(entry) + _activity.value).take(100)
         _activity.value = next
@@ -1674,9 +1750,29 @@ object ListenTogether {
         }
     }
 
-    private suspend fun post(url: String, body: JoinRequest): PartyMembership {
+    /**
+     * The token this device was issued for [code], when it is still the party
+     * on screen. Rejoining is authenticated with it: the server no longer hands
+     * a membership to whoever presents its device id.
+     */
+    private fun storedTokenFor(code: String): String? {
+        if (prefs.getString(KEY_CODE, null) != code) return null
+        // The live membership's token first. Where the Keystore is unusable
+        // the token is deliberately never persisted, so reading storage alone
+        // would rejoin the party this device is in with no credential and be
+        // refused (401 rejoin_denied) while the valid token sits in memory.
+        return token?.takeIf { it.isNotBlank() }
+            ?: readStoredToken()?.takeIf { it.isNotBlank() }
+    }
+
+    private suspend fun post(
+        url: String,
+        body: JoinRequest,
+        rejoinToken: String? = null,
+    ): PartyMembership {
         val response = http.post(url) {
             contentType(ContentType.Application.Json)
+            if (rejoinToken != null) header("Authorization", "Bearer $rejoinToken")
             setBody(body)
         }
         if (!response.status.isSuccess()) throw response.toPartyException()
@@ -1747,10 +1843,6 @@ object ListenTogether {
             .replaceFirst("http://", "ws://")
     }
 
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray())
-        .joinToString("") { "%02x".format(it) }
-
     const val CODE_LENGTH = 6
 
     private const val TAG = "ListenTogether"
@@ -1766,6 +1858,8 @@ object ListenTogether {
     private const val KEY_CODE = "party_code"
     private const val KEY_TOKEN = "party_token"
     private const val KEY_DEVICE = "device_id"
+    private const val KEY_PSEUDONYM_SECRET = "pseudonym_secret"
+    private const val SECRET_PREFS = "vibra_party_secret"
     private const val KEY_NICKNAME = "party_nickname"
     private const val KEY_KICKED = "party_kicked_until"
 

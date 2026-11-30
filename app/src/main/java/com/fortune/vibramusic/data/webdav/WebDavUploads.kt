@@ -81,6 +81,10 @@ object WebDavUploads {
         val password = com.fortune.vibramusic.data.settings.AppSettings.webdavPassword.value
         val root = WebDavConfig.normalizeUrl(url)
         require(WebDavConfig.isConfigured(root)) { "WebDAV is not configured" }
+        WebDavConfig.cleartextRefusal(
+            root,
+            cleartextAllowed = com.fortune.vibramusic.data.sources.cleartextPermitted(root),
+        )?.let { error(it) }
 
         val queue = songs.filter { isUploadable(it) }
         var uploaded = 0

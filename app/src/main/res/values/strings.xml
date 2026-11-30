@@ -605,9 +605,6 @@
     <string name="listening_history">Listening history</string>
     <string name="lyrics_not_available">Lyrics not available</string>
     <string name="lyrics_sources_order">Sources are tried in this order. Drag to reorder them. The first source with lyrics wins unless syllable lyrics are prioritized.</string>
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
     <string name="max_delay">Maximum delay</string>
     <string name="max_delay_subtitle">Maximum scrobble delay in seconds</string>
     <string name="min_song_duration">Minimum song duration</string>
@@ -1577,7 +1574,7 @@
     <string name="artist_signatures_url_hint">https://signatures.example.com</string>
     <string name="artist_signatures_unconfigured">Not configured — tap to set the API URL</string>
     <string name="artist_signatures_test_failed">Could not reach the API at that URL</string>
-    <string name="hide_lyrics_preview">Hide lyrics</string>
+    <string name="hide_lyrics_preview">Hide Lyrics Preview</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
     <string name="show_queue_history">Show queue history</string>
     <string name="show_queue_history_subtitle">Show up to 25 previously played songs above Now playing in the queue</string>

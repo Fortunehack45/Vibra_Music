@@ -1276,12 +1276,6 @@
     <string name="song_already_in_playlist">すでにプレイリストにあります</string>
     <string name="party_queue_full">キューがいっぱいです（パーティーの上限は%d曲）</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
     <string name="open_lyrics">Lyrics</string>
 
     <string name="audio_output">Audio output</string>
@@ -1414,8 +1408,8 @@
     <string name="hide_status_bar_in_player_subtitle">メインプレイヤーを開いている間、時計・バッテリー・通知アイコンを非表示にします</string>
     <string name="radio">Radio</string>
 
-    <string name="show_best_part">Best Part button</string>
-    <string name="show_best_part_subtitle">A button on the artwork that skips to the part of the song people replay most</string>
+    <string name="show_best_part">ベストパートボタン</string>
+    <string name="show_best_part_subtitle">曲の中で最もリピートされている部分にジャンプするアートワーク上のボタン</string>
     <string name="best_part">Best Part</string>
     <string name="best_part_description">Skip to the best part</string>
     <string name="disable_spotify_canvas">Spotify Canvasを無効にする</string>
@@ -1442,10 +1436,10 @@
     <string name="chinese_simplified">中国語（簡体字）</string>
     <string name="chinese_traditional">中国語（繁体字）</string>
     <string name="korean">韓国語</string>
-    <string name="automix_art_transition">Art transition</string>
-    <string name="automix_art_transition_subtitle">Smoothly blends cover art between tracks during AutoMix.</string>
-    <string name="automix_mini_art_transition">Mini-player art transition</string>
-    <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during AutoMix.</string>
+    <string name="automix_art_transition">アートワークのトランジション</string>
+    <string name="automix_art_transition_subtitle">AutoMix中に曲と曲の間でカバーアートを滑らかに切り替えます。</string>
+    <string name="automix_mini_art_transition">ミニプレーヤーのアートトランジション</string>
+    <string name="automix_mini_art_transition_subtitle">AutoMix中にミニプレーヤーでアートワークのトランジションを表示します。</string>
     <string name="show_listen_together_button">「一緒に聴く」ボタンを表示</string>
     <string name="show_listen_together_button_subtitle">オフにすると、プレーヤーの歌詞と再生キューの間にはオーディオ出力ボタンだけが表示されます</string>
     <string name="font">フォント</string>
@@ -1667,63 +1661,58 @@
     <string name="drive_backup_row_subtitle">Replay をすべてのデバイスでバックアップ・同期</string>
     <string name="drive_over_cellular">モバイルデータで同期</string>
     <string name="drive_over_cellular_subtitle">オフの場合、自動同期は Wi-Fi 接続を待ちます</string>
-    <string name="replay_year_open">Open your Replay %1$s</string>
-    <string name="replay_year_building">Building your year…</string>
-    <string name="replay_year_opener_start">Your</string>
-    <string name="replay_year_opener_end">in Vibra Music</string>
-    <string name="replay_year_opener_detail">Let’s look back at what you played.</string>
-    <string name="replay_year_minutes_start">This year you listened for</string>
+    <string name="replay_year_open">%1$sのReplayを開く</string>
+    <string name="replay_year_building">あなたの1年をまとめています…</string>
+    <string name="replay_year_opener_start">Vibra Musicでの</string>
+    <string name="replay_year_opener_end">年</string>
+    <string name="replay_year_opener_detail">あなたが聴いた音楽を振り返りましょう。</string>
+    <string name="replay_year_minutes_start">今年あなたが音楽を聴いた時間は</string>
     <plurals name="replay_year_minutes_word">
-        <item quantity="one">minute</item>
-        <item quantity="other">minutes</item>
+        <item quantity="other">分</item>
     </plurals>
-    <string name="replay_year_minutes_days_start">That’s</string>
-    <string name="replay_year_minutes_days_value">%1$s days</string>
-    <string name="replay_year_minutes_hours_value">%1$s hours</string>
-    <string name="replay_year_minutes_days_end">of music.</string>
-    <string name="replay_year_busiest_start">Your biggest day was</string>
-    <string name="replay_year_busiest_minutes">%1$s minutes of music in one day</string>
-    <string name="replay_year_busiest_song">Mostly %1$s</string>
-    <string name="replay_year_clock_start">You came alive around</string>
-    <string name="replay_year_night_owl">Night Owl</string>
-    <string name="replay_year_night_owl_detail">So much of your listening happened after 10 pm.</string>
-    <string name="replay_year_early_bird">Early Riser</string>
-    <string name="replay_year_early_bird_detail">Your days started with music before 10 am.</string>
-    <string name="replay_year_golden_hour">Golden Hour</string>
-    <string name="replay_year_golden_hour_detail">Evenings were when the music came out.</string>
-    <string name="replay_year_daytime">Daytime Drifter</string>
-    <string name="replay_year_daytime_detail">You kept the music going through the day.</string>
-    <string name="replay_year_all_day">Around the Clock</string>
-    <string name="replay_year_all_day_detail">Morning, noon or night, something was playing.</string>
-    <string name="replay_year_genres_start">Your sound this year</string>
-    <string name="replay_year_artist_start">Your top artist this year was…</string>
-    <string name="replay_year_minutes_together">%1$s minutes together</string>
-    <string name="replay_year_top_artists">Your top artists</string>
-    <string name="replay_year_song_start">And your song of the year…</string>
+    <string name="replay_year_minutes_days_start">つまり</string>
+    <string name="replay_year_minutes_days_value">%1$s日</string>
+    <string name="replay_year_minutes_hours_value">%1$s時間</string>
+    <string name="replay_year_minutes_days_end">分の音楽です。</string>
+    <string name="replay_year_busiest_start">いちばん聴いた日は</string>
+    <string name="replay_year_busiest_minutes">1日で%1$s分の音楽</string>
+    <string name="replay_year_busiest_song">主に%1$s</string>
+    <string name="replay_year_clock_start">あなたが最も活発だったのは</string>
+    <string name="replay_year_night_owl">夜型</string>
+    <string name="replay_year_night_owl_detail">リスニングの多くは午後10時以降でした。</string>
+    <string name="replay_year_early_bird">朝型</string>
+    <string name="replay_year_early_bird_detail">あなたの1日は午前10時前の音楽から始まりました。</string>
+    <string name="replay_year_golden_hour">ゴールデンアワー</string>
+    <string name="replay_year_golden_hour_detail">夜になると音楽が流れ出しました。</string>
+    <string name="replay_year_daytime">昼の旅人</string>
+    <string name="replay_year_daytime_detail">1日中音楽を流し続けていました。</string>
+    <string name="replay_year_all_day">24時間</string>
+    <string name="replay_year_all_day_detail">朝も昼も夜も、何かが流れていました。</string>
+    <string name="replay_year_genres_start">今年のあなたのサウンド</string>
+    <string name="replay_year_artist_start">今年のトップアーティストは…</string>
+    <string name="replay_year_minutes_together">一緒に%1$s分</string>
+    <string name="replay_year_top_artists">トップアーティスト</string>
+    <string name="replay_year_song_start">そして今年の1曲は…</string>
     <plurals name="replay_year_played_times">
-        <item quantity="one">Played %1$s time</item>
-        <item quantity="other">Played %1$s times</item>
+        <item quantity="other">%1$s回再生</item>
     </plurals>
-    <string name="replay_year_top_songs">The rest of your top songs</string>
-    <string name="replay_year_albums">Albums you lived in</string>
-    <string name="replay_year_months">Your year, month by month</string>
-    <string name="replay_year_discovery_start">This year you explored</string>
+    <string name="replay_year_top_songs">そのほかのトップソング</string>
+    <string name="replay_year_albums">聴き込んだアルバム</string>
+    <string name="replay_year_months">月ごとのあなたの1年</string>
+    <string name="replay_year_discovery_start">今年あなたが出会ったのは</string>
     <plurals name="replay_year_songs_word">
-        <item quantity="one">song</item>
-        <item quantity="other">songs</item>
+        <item quantity="other">曲</item>
     </plurals>
     <plurals name="replay_year_artists_word">
-        <item quantity="one">artist</item>
-        <item quantity="other">artists</item>
+        <item quantity="other">アーティスト</item>
     </plurals>
     <plurals name="replay_year_albums_word">
-        <item quantity="one">album</item>
-        <item quantity="other">albums</item>
+        <item quantity="other">アルバム</item>
     </plurals>
-    <string name="replay_year_summary_title">Your %1$s</string>
-    <string name="replay_year_summary_artists">Top artists</string>
-    <string name="replay_year_summary_songs">Top songs</string>
-    <string name="replay_year_summary_minutes">Minutes listened</string>
-    <string name="replay_year_mute">Mute the story</string>
-    <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_summary_title">あなたの%1$s</string>
+    <string name="replay_year_summary_artists">トップアーティスト</string>
+    <string name="replay_year_summary_songs">トップソング</string>
+    <string name="replay_year_summary_minutes">再生時間（分）</string>
+    <string name="replay_year_mute">ストーリーをミュート</string>
+    <string name="replay_year_unmute">ストーリーのミュートを解除</string>
 </resources>

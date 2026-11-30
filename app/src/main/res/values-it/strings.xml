@@ -1234,12 +1234,6 @@
     <string name="song_already_in_playlist">Già nella playlist</string>
     <string name="party_queue_full">La coda è piena (massimo %d brani nel party)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
     <string name="open_lyrics">Lyrics</string>
 
     <string name="audio_output">Audio output</string>
@@ -1372,8 +1366,8 @@
     <string name="hide_status_bar_in_player_subtitle">Nasconde orologio, batteria e icone delle notifiche mentre il player principale è aperto</string>
     <string name="radio">Radio</string>
 
-    <string name="show_best_part">Best Part button</string>
-    <string name="show_best_part_subtitle">A button on the artwork that skips to the part of the song people replay most</string>
+    <string name="show_best_part">Pulsante Parte migliore</string>
+    <string name="show_best_part_subtitle">Un pulsante sulla copertina che salta alla parte del brano più riascoltata</string>
     <string name="best_part">Best Part</string>
     <string name="best_part_description">Skip to the best part</string>
     <string name="disable_spotify_canvas">Disattiva Spotify Canvas</string>
@@ -1400,10 +1394,10 @@
     <string name="chinese_simplified">Cinese (semplificato)</string>
     <string name="chinese_traditional">Cinese (tradizionale)</string>
     <string name="korean">Coreano</string>
-    <string name="automix_art_transition">Art transition</string>
-    <string name="automix_art_transition_subtitle">Smoothly blends cover art between tracks during AutoMix.</string>
-    <string name="automix_mini_art_transition">Mini-player art transition</string>
-    <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during AutoMix.</string>
+    <string name="automix_art_transition">Transizione copertina</string>
+    <string name="automix_art_transition_subtitle">Sfuma le copertine tra i brani durante AutoMix.</string>
+    <string name="automix_mini_art_transition">Transizione copertina nel mini player</string>
+    <string name="automix_mini_art_transition_subtitle">Mostra le transizioni delle copertine nel mini player durante AutoMix.</string>
     <string name="show_listen_together_button">Mostra il pulsante Ascoltare insieme</string>
     <string name="show_listen_together_button_subtitle">Se disattivato, il lettore mostra solo il pulsante dell\'uscita audio tra il testo e la coda</string>
     <string name="font">Carattere</string>
@@ -1625,63 +1619,68 @@
     <string name="drive_backup_row_subtitle">Backup e sincronizzazione di Replay tra i tuoi dispositivi</string>
     <string name="drive_over_cellular">Sincronizza con dati mobili</string>
     <string name="drive_over_cellular_subtitle">Se disattivato, le sincronizzazioni automatiche attendono il Wi-Fi</string>
-    <string name="replay_year_open">Open your Replay %1$s</string>
-    <string name="replay_year_building">Building your year…</string>
-    <string name="replay_year_opener_start">Your</string>
-    <string name="replay_year_opener_end">in Vibra Music</string>
-    <string name="replay_year_opener_detail">Let’s look back at what you played.</string>
-    <string name="replay_year_minutes_start">This year you listened for</string>
+    <string name="replay_year_open">Apri il tuo Replay %1$s</string>
+    <string name="replay_year_building">Stiamo preparando il tuo anno…</string>
+    <string name="replay_year_opener_start">Il tuo</string>
+    <string name="replay_year_opener_end">su Vibra Music</string>
+    <string name="replay_year_opener_detail">Ripercorriamo quello che hai ascoltato.</string>
+    <string name="replay_year_minutes_start">Quest’anno hai ascoltato per</string>
     <plurals name="replay_year_minutes_word">
-        <item quantity="one">minute</item>
-        <item quantity="other">minutes</item>
+        <item quantity="one">minuto</item>
+        <item quantity="many">minuti</item>
+        <item quantity="other">minuti</item>
     </plurals>
-    <string name="replay_year_minutes_days_start">That’s</string>
-    <string name="replay_year_minutes_days_value">%1$s days</string>
-    <string name="replay_year_minutes_hours_value">%1$s hours</string>
-    <string name="replay_year_minutes_days_end">of music.</string>
-    <string name="replay_year_busiest_start">Your biggest day was</string>
-    <string name="replay_year_busiest_minutes">%1$s minutes of music in one day</string>
-    <string name="replay_year_busiest_song">Mostly %1$s</string>
-    <string name="replay_year_clock_start">You came alive around</string>
-    <string name="replay_year_night_owl">Night Owl</string>
-    <string name="replay_year_night_owl_detail">So much of your listening happened after 10 pm.</string>
-    <string name="replay_year_early_bird">Early Riser</string>
-    <string name="replay_year_early_bird_detail">Your days started with music before 10 am.</string>
-    <string name="replay_year_golden_hour">Golden Hour</string>
-    <string name="replay_year_golden_hour_detail">Evenings were when the music came out.</string>
-    <string name="replay_year_daytime">Daytime Drifter</string>
-    <string name="replay_year_daytime_detail">You kept the music going through the day.</string>
-    <string name="replay_year_all_day">Around the Clock</string>
-    <string name="replay_year_all_day_detail">Morning, noon or night, something was playing.</string>
-    <string name="replay_year_genres_start">Your sound this year</string>
-    <string name="replay_year_artist_start">Your top artist this year was…</string>
-    <string name="replay_year_minutes_together">%1$s minutes together</string>
-    <string name="replay_year_top_artists">Your top artists</string>
-    <string name="replay_year_song_start">And your song of the year…</string>
+    <string name="replay_year_minutes_days_start">Cioè</string>
+    <string name="replay_year_minutes_days_value">%1$s giorni</string>
+    <string name="replay_year_minutes_hours_value">%1$s ore</string>
+    <string name="replay_year_minutes_days_end">di musica.</string>
+    <string name="replay_year_busiest_start">Il tuo giorno più intenso è stato</string>
+    <string name="replay_year_busiest_minutes">%1$s minuti di musica in un giorno</string>
+    <string name="replay_year_busiest_song">Soprattutto %1$s</string>
+    <string name="replay_year_clock_start">Ti accendevi verso le</string>
+    <string name="replay_year_night_owl">Nottambulo</string>
+    <string name="replay_year_night_owl_detail">Gran parte dei tuoi ascolti è avvenuta dopo le 22.</string>
+    <string name="replay_year_early_bird">Mattiniero</string>
+    <string name="replay_year_early_bird_detail">Le tue giornate iniziavano con la musica prima delle 10.</string>
+    <string name="replay_year_golden_hour">Ora d’oro</string>
+    <string name="replay_year_golden_hour_detail">La musica usciva di sera.</string>
+    <string name="replay_year_daytime">Sognatore diurno</string>
+    <string name="replay_year_daytime_detail">Hai tenuto la musica accesa per tutto il giorno.</string>
+    <string name="replay_year_all_day">A ogni ora</string>
+    <string name="replay_year_all_day_detail">Mattina, pomeriggio o notte, c’era sempre qualcosa in riproduzione.</string>
+    <string name="replay_year_genres_start">Il tuo sound di quest’anno</string>
+    <string name="replay_year_artist_start">Il tuo artista preferito di quest’anno è stato…</string>
+    <string name="replay_year_minutes_together">%1$s minuti insieme</string>
+    <string name="replay_year_top_artists">I tuoi artisti preferiti</string>
+    <string name="replay_year_song_start">E il tuo brano dell’anno…</string>
     <plurals name="replay_year_played_times">
-        <item quantity="one">Played %1$s time</item>
-        <item quantity="other">Played %1$s times</item>
+        <item quantity="one">Riprodotto %1$s volta</item>
+        <item quantity="many">Riprodotto %1$s volte</item>
+        <item quantity="other">Riprodotto %1$s volte</item>
     </plurals>
-    <string name="replay_year_top_songs">The rest of your top songs</string>
-    <string name="replay_year_albums">Albums you lived in</string>
-    <string name="replay_year_months">Your year, month by month</string>
-    <string name="replay_year_discovery_start">This year you explored</string>
+    <string name="replay_year_top_songs">Gli altri tuoi brani preferiti</string>
+    <string name="replay_year_albums">Gli album in cui hai vissuto</string>
+    <string name="replay_year_months">Il tuo anno, mese per mese</string>
+    <string name="replay_year_discovery_start">Quest’anno hai esplorato</string>
     <plurals name="replay_year_songs_word">
-        <item quantity="one">song</item>
-        <item quantity="other">songs</item>
+        <item quantity="one">brano</item>
+        <item quantity="many">brani</item>
+        <item quantity="other">brani</item>
     </plurals>
     <plurals name="replay_year_artists_word">
-        <item quantity="one">artist</item>
-        <item quantity="other">artists</item>
+        <item quantity="one">artista</item>
+        <item quantity="many">artisti</item>
+        <item quantity="other">artisti</item>
     </plurals>
     <plurals name="replay_year_albums_word">
         <item quantity="one">album</item>
-        <item quantity="other">albums</item>
+        <item quantity="many">album</item>
+        <item quantity="other">album</item>
     </plurals>
-    <string name="replay_year_summary_title">Your %1$s</string>
-    <string name="replay_year_summary_artists">Top artists</string>
-    <string name="replay_year_summary_songs">Top songs</string>
-    <string name="replay_year_summary_minutes">Minutes listened</string>
-    <string name="replay_year_mute">Mute the story</string>
-    <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_summary_title">Il tuo %1$s</string>
+    <string name="replay_year_summary_artists">Artisti preferiti</string>
+    <string name="replay_year_summary_songs">Brani preferiti</string>
+    <string name="replay_year_summary_minutes">Minuti ascoltati</string>
+    <string name="replay_year_mute">Disattiva l’audio della storia</string>
+    <string name="replay_year_unmute">Riattiva l’audio della storia</string>
 </resources>

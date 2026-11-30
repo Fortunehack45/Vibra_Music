@@ -18,6 +18,7 @@ import java.io.InputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -53,6 +54,10 @@ object WebDavClient {
             runCatching {
                 val target = WebDavConfig.normalizeUrl(url)
                 require(WebDavConfig.isConfigured(target)) { "Enter a http(s) server URL" }
+                WebDavConfig.cleartextRefusal(
+                    target,
+                    cleartextAllowed = com.fortune.vibramusic.data.sources.cleartextPermitted(target),
+                )?.let { error(it) }
                 val request = propfindRequest(target, depth = "0", username, password)
                 Http.client.newCall(request).execute().use { response ->
                     if (response.code !in 200..299 && response.code != 207) {
@@ -80,6 +85,10 @@ object WebDavClient {
         runCatching {
             val root = WebDavConfig.normalizeUrl(baseUrl)
             require(WebDavConfig.isConfigured(root)) { "WebDAV is not configured" }
+            WebDavConfig.cleartextRefusal(
+                root,
+                cleartextAllowed = com.fortune.vibramusic.data.sources.cleartextPermitted(root),
+            )?.let { error(it) }
             val foundAudio = LinkedHashMap<String, Entry>()
             val foundImages = LinkedHashMap<String, Entry>()
             val dirs = ArrayDeque<String>()
@@ -235,7 +244,7 @@ object WebDavClient {
     fun parseMultistatus(xml: String, dirUrl: String): List<Entry> {
         if (xml.isBlank()) return emptyList()
         val doc = runCatching {
-            val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            val factory = xmlFactory()
             factory.newDocumentBuilder().parse(xml.byteInputStream(Charsets.UTF_8))
         }.getOrNull() ?: return emptyList()
         val responses = doc.getElementsByTagNameNS("*", "response")
@@ -257,6 +266,24 @@ object WebDavClient {
             out.add(Entry(url = url, displayName = displayName, isCollection = isCollection, contentType = contentType))
         }
         return out
+    }
+
+    internal fun xmlFactory(): DocumentBuilderFactory =
+        DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            isXIncludeAware = false
+            isExpandEntityReferences = false
+            harden(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+            harden("http://apache.org/xml/features/disallow-doctype-decl", true)
+            harden("http://xml.org/sax/features/external-general-entities", false)
+            harden("http://xml.org/sax/features/external-parameter-entities", false)
+            harden("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
+        }
+
+    private fun DocumentBuilderFactory.harden(feature: String, enabled: Boolean) {
+        runCatching { setFeature(feature, enabled) }
     }
 
     fun resolveHref(baseUrl: String, href: String): String {

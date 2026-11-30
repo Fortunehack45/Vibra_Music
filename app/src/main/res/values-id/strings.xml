@@ -1275,12 +1275,6 @@
     <string name="song_already_in_playlist">Sudah ada di playlist</string>
     <string name="party_queue_full">Antrean penuh (maksimal %d lagu di pesta)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
     <string name="open_lyrics">Lyrics</string>
 
     <string name="audio_output">Audio output</string>
@@ -1413,8 +1407,8 @@
     <string name="hide_status_bar_in_player_subtitle">Menyembunyikan jam, baterai, dan ikon notifikasi saat pemutar utama terbuka</string>
     <string name="radio">Radio</string>
 
-    <string name="show_best_part">Best Part button</string>
-    <string name="show_best_part_subtitle">A button on the artwork that skips to the part of the song people replay most</string>
+    <string name="show_best_part">Tombol Bagian Terbaik</string>
+    <string name="show_best_part_subtitle">Tombol pada sampul yang melompat ke bagian lagu yang paling sering diputar ulang</string>
     <string name="best_part">Best Part</string>
     <string name="best_part_description">Skip to the best part</string>
     <string name="disable_spotify_canvas">Nonaktifkan Spotify Canvas</string>
@@ -1441,10 +1435,10 @@
     <string name="chinese_simplified">China (Sederhana)</string>
     <string name="chinese_traditional">China (Tradisional)</string>
     <string name="korean">Korea</string>
-    <string name="automix_art_transition">Art transition</string>
-    <string name="automix_art_transition_subtitle">Smoothly blends cover art between tracks during AutoMix.</string>
-    <string name="automix_mini_art_transition">Mini-player art transition</string>
-    <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during AutoMix.</string>
+    <string name="automix_art_transition">Transisi sampul</string>
+    <string name="automix_art_transition_subtitle">Memadukan sampul antarlagu dengan mulus selama AutoMix.</string>
+    <string name="automix_mini_art_transition">Transisi sampul di pemutar mini</string>
+    <string name="automix_mini_art_transition_subtitle">Menampilkan transisi sampul di pemutar mini selama AutoMix.</string>
     <string name="show_listen_together_button">Tampilkan tombol Dengar bersama</string>
     <string name="show_listen_together_button_subtitle">Jika nonaktif, pemutar hanya menampilkan tombol output audio di antara lirik dan antrean</string>
     <string name="font">Font</string>
@@ -1666,63 +1660,58 @@
     <string name="drive_backup_row_subtitle">Cadangkan dan sinkronkan Replay di semua perangkat Anda</string>
     <string name="drive_over_cellular">Sinkronkan lewat data seluler</string>
     <string name="drive_over_cellular_subtitle">Jika nonaktif, sinkronisasi otomatis menunggu Wi-Fi</string>
-    <string name="replay_year_open">Open your Replay %1$s</string>
-    <string name="replay_year_building">Building your year…</string>
-    <string name="replay_year_opener_start">Your</string>
-    <string name="replay_year_opener_end">in Vibra Music</string>
-    <string name="replay_year_opener_detail">Let’s look back at what you played.</string>
-    <string name="replay_year_minutes_start">This year you listened for</string>
+    <string name="replay_year_open">Buka Replay %1$s kamu</string>
+    <string name="replay_year_building">Menyusun tahunmu…</string>
+    <string name="replay_year_opener_start">Tahun</string>
+    <string name="replay_year_opener_end">kamu di Vibra Music</string>
+    <string name="replay_year_opener_detail">Mari lihat kembali apa yang kamu putar.</string>
+    <string name="replay_year_minutes_start">Tahun ini kamu mendengarkan selama</string>
     <plurals name="replay_year_minutes_word">
-        <item quantity="one">minute</item>
-        <item quantity="other">minutes</item>
+        <item quantity="other">menit</item>
     </plurals>
-    <string name="replay_year_minutes_days_start">That’s</string>
-    <string name="replay_year_minutes_days_value">%1$s days</string>
-    <string name="replay_year_minutes_hours_value">%1$s hours</string>
-    <string name="replay_year_minutes_days_end">of music.</string>
-    <string name="replay_year_busiest_start">Your biggest day was</string>
-    <string name="replay_year_busiest_minutes">%1$s minutes of music in one day</string>
-    <string name="replay_year_busiest_song">Mostly %1$s</string>
-    <string name="replay_year_clock_start">You came alive around</string>
-    <string name="replay_year_night_owl">Night Owl</string>
-    <string name="replay_year_night_owl_detail">So much of your listening happened after 10 pm.</string>
-    <string name="replay_year_early_bird">Early Riser</string>
-    <string name="replay_year_early_bird_detail">Your days started with music before 10 am.</string>
-    <string name="replay_year_golden_hour">Golden Hour</string>
-    <string name="replay_year_golden_hour_detail">Evenings were when the music came out.</string>
-    <string name="replay_year_daytime">Daytime Drifter</string>
-    <string name="replay_year_daytime_detail">You kept the music going through the day.</string>
-    <string name="replay_year_all_day">Around the Clock</string>
-    <string name="replay_year_all_day_detail">Morning, noon or night, something was playing.</string>
-    <string name="replay_year_genres_start">Your sound this year</string>
-    <string name="replay_year_artist_start">Your top artist this year was…</string>
-    <string name="replay_year_minutes_together">%1$s minutes together</string>
-    <string name="replay_year_top_artists">Your top artists</string>
-    <string name="replay_year_song_start">And your song of the year…</string>
+    <string name="replay_year_minutes_days_start">Itu sama dengan</string>
+    <string name="replay_year_minutes_days_value">%1$s hari</string>
+    <string name="replay_year_minutes_hours_value">%1$s jam</string>
+    <string name="replay_year_minutes_days_end">musik.</string>
+    <string name="replay_year_busiest_start">Hari tersibukmu adalah</string>
+    <string name="replay_year_busiest_minutes">%1$s menit musik dalam sehari</string>
+    <string name="replay_year_busiest_song">Kebanyakan %1$s</string>
+    <string name="replay_year_clock_start">Kamu paling bersemangat sekitar</string>
+    <string name="replay_year_night_owl">Burung Hantu</string>
+    <string name="replay_year_night_owl_detail">Sebagian besar pendengaranmu terjadi setelah pukul 22.00.</string>
+    <string name="replay_year_early_bird">Si Bangun Pagi</string>
+    <string name="replay_year_early_bird_detail">Harimu dimulai dengan musik sebelum pukul 10.00.</string>
+    <string name="replay_year_golden_hour">Jam Emas</string>
+    <string name="replay_year_golden_hour_detail">Musik keluar saat malam tiba.</string>
+    <string name="replay_year_daytime">Pengembara Siang</string>
+    <string name="replay_year_daytime_detail">Kamu membiarkan musik terus menyala sepanjang hari.</string>
+    <string name="replay_year_all_day">Sepanjang Waktu</string>
+    <string name="replay_year_all_day_detail">Pagi, siang, atau malam, selalu ada yang diputar.</string>
+    <string name="replay_year_genres_start">Suaramu tahun ini</string>
+    <string name="replay_year_artist_start">Artis teratasmu tahun ini adalah…</string>
+    <string name="replay_year_minutes_together">%1$s menit bersama</string>
+    <string name="replay_year_top_artists">Artis teratasmu</string>
+    <string name="replay_year_song_start">Dan lagu tahun inimu…</string>
     <plurals name="replay_year_played_times">
-        <item quantity="one">Played %1$s time</item>
-        <item quantity="other">Played %1$s times</item>
+        <item quantity="other">Diputar %1$s kali</item>
     </plurals>
-    <string name="replay_year_top_songs">The rest of your top songs</string>
-    <string name="replay_year_albums">Albums you lived in</string>
-    <string name="replay_year_months">Your year, month by month</string>
-    <string name="replay_year_discovery_start">This year you explored</string>
+    <string name="replay_year_top_songs">Lagu teratasmu lainnya</string>
+    <string name="replay_year_albums">Album yang kamu tinggali</string>
+    <string name="replay_year_months">Tahunmu, bulan demi bulan</string>
+    <string name="replay_year_discovery_start">Tahun ini kamu menjelajahi</string>
     <plurals name="replay_year_songs_word">
-        <item quantity="one">song</item>
-        <item quantity="other">songs</item>
+        <item quantity="other">lagu</item>
     </plurals>
     <plurals name="replay_year_artists_word">
-        <item quantity="one">artist</item>
-        <item quantity="other">artists</item>
+        <item quantity="other">artis</item>
     </plurals>
     <plurals name="replay_year_albums_word">
-        <item quantity="one">album</item>
-        <item quantity="other">albums</item>
+        <item quantity="other">album</item>
     </plurals>
-    <string name="replay_year_summary_title">Your %1$s</string>
-    <string name="replay_year_summary_artists">Top artists</string>
-    <string name="replay_year_summary_songs">Top songs</string>
-    <string name="replay_year_summary_minutes">Minutes listened</string>
-    <string name="replay_year_mute">Mute the story</string>
-    <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_summary_title">%1$s kamu</string>
+    <string name="replay_year_summary_artists">Artis teratas</string>
+    <string name="replay_year_summary_songs">Lagu teratas</string>
+    <string name="replay_year_summary_minutes">Menit didengarkan</string>
+    <string name="replay_year_mute">Bisukan cerita</string>
+    <string name="replay_year_unmute">Bunyikan cerita</string>
 </resources>

@@ -43,6 +43,12 @@ import android.util.Base64
  * app-scoped singletons — the WebView harvest below needs a [Context] and
  * none of the suspend call chain that reaches [accessToken] has one to hand.
  */
+/** The canvas harvest may only run on Spotify's own player hosts. */
+internal fun isAllowedSpotifyWebUrl(url: String?): Boolean {
+    val host = runCatching { java.net.URI(url ?: return false).host?.lowercase() }.getOrNull() ?: return false
+    return host == "open.spotify.com" || host == "accounts.spotify.com" || host.endsWith(".spotify.com")
+}
+
 internal object SpotifyToken {
 
     private const val TAG = "SpotifyToken"
@@ -195,6 +201,7 @@ internal object SpotifyToken {
         }
 
         val deferred = CompletableDeferred<HarvestedToken?>()
+        val pageUrl = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
         var webView: WebView? = null
         return try {
@@ -215,16 +222,22 @@ internal object SpotifyToken {
                 settings.databaseEnabled = true
                 settings.userAgentString = CANVAS_UA
                 cookieManager.setAcceptThirdPartyCookies(this, true)
-                addJavascriptInterface(TokenBridge(deferred), BRIDGE_NAME)
+                addJavascriptInterface(TokenBridge(deferred) { pageUrl.get() }, BRIDGE_NAME)
 
                 webViewClient = object : WebViewClient() {
+                    @Deprecated("Deprecated in Java")
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
+                        !isAllowedSpotifyWebUrl(url)
+
                     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                         super.onPageStarted(view, url, favicon)
+                        pageUrl.set(url)
                         view.evaluateJavascript(HOOK_SCRIPT, null)
                     }
 
                     override fun onPageFinished(view: WebView, url: String?) {
                         super.onPageFinished(view, url)
+                        pageUrl.set(url)
                         // Re-assert in case the player navigated client-side
                         // after the onPageStarted injection ran.
                         view.evaluateJavascript(HOOK_SCRIPT, null)
@@ -269,10 +282,16 @@ internal object SpotifyToken {
     }
 
     /** Receives raw `/api/token` response bodies from the hooked page. */
-    private class TokenBridge(private val deferred: CompletableDeferred<HarvestedToken?>) {
+    private class TokenBridge(
+        private val deferred: CompletableDeferred<HarvestedToken?>,
+        private val pageUrl: () -> String?,
+    ) {
         @JavascriptInterface
         fun onTokenPayload(payload: String?) {
             if (payload.isNullOrBlank() || deferred.isCompleted) return
+            // A page that navigated off Spotify must not be able to feed the
+            // bridge a token, even if it can reach the injected interface.
+            if (!isAllowedSpotifyWebUrl(pageUrl())) return
             runCatching {
                 val element = json.parseToJsonElement(payload)
                 val root = runCatching { element.jsonObject }.getOrNull() ?: return

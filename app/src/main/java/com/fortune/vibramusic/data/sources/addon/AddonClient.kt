@@ -4,7 +4,9 @@ import com.fortune.vibramusic.data.Http
 import com.fortune.vibramusic.data.TrackLog
 import com.fortune.vibramusic.data.settings.AppSettings
 import com.fortune.vibramusic.data.sources.DeviceCodecs
+import com.fortune.vibramusic.data.sources.cleartextPermitted
 import com.fortune.vibramusic.data.sources.module.SharedCalls
+import com.fortune.vibramusic.data.sources.readBounded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -312,34 +314,55 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      * to log as a fault.
      */
     private suspend fun body(url: String): String = withContext(Dispatchers.IO) {
+        if (url.startsWith("http://", ignoreCase = true) && !cleartextPermitted(url)) {
+            throw AddonException("This addon uses plain HTTP, which is blocked by this build's network policy")
+        }
         var attempt = 0
+        var redirects = 0
+        var currentUrl = url
+        var authAllowed = true
         while (true) {
             (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
 
-            val request = Request.Builder().url(url)
+            val request = Request.Builder().url(currentUrl)
                 .header("Accept", "application/json")
                 .header("User-Agent", USER_AGENT)
                 .build()
 
+            var redirect: String? = null
             val wait = client.newCall(request).execute().use { response ->
-                when {
-                    response.isSuccessful ->
-                        return@withContext response.body?.string()?.takeIf { it.isNotBlank() }
-                            ?: throw AddonException("Empty response")
-                    response.code == 404 -> throw AddonNotFound()
-                    // A 5xx is a server having a bad minute and will be tried
-                    // again on the next track; a 4xx is this app asking for
-                    // something it will never be given — a wrong URL, a token
-                    // that has expired — and no amount of retrying fixes it.
-                    // The sources screen renders the two differently, and
-                    // painting a transient outage as a configuration error
-                    // sends people to re-paste a URL that was always correct.
-                    response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
-                    response.code != 429 -> throw AddonException("HTTP ${response.code}")
-                    attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting Siren Music")
-                    else -> retryAfterMs(response.header("Retry-After"), attempt)
+                if (response.code in 300..399) {
+                    redirect = response.header("Location")
+                        ?.let { addonRedirectTarget(currentUrl, it) }
+                        ?: throw AddonException("Addon redirect without a usable Location")
+                    RETRY_NOW
+                } else {
+                    when {
+                        response.isSuccessful -> {
+                            val body = response.body ?: throw AddonException("Empty response")
+                            val bytes = body.byteStream().use { readBounded(it, MAX_RESPONSE_BYTES) }
+                            return@withContext bytes.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
+                                ?: throw AddonException("Empty response")
+                        }
+                        response.code == 404 -> throw AddonNotFound()
+                        response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
+                        response.code != 429 -> throw AddonException("HTTP ${response.code}")
+                        attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting Siren Music")
+                        else -> retryAfterMs(response.header("Retry-After"), attempt)
+                    }
                 }
             }
+            redirect?.let { next ->
+                if (next.startsWith("http://", ignoreCase = true) && !cleartextPermitted(next)) {
+                    throw AddonException("Addon redirected to plain HTTP, which is blocked by this build's network policy")
+                }
+                redirects++
+                if (redirects > MAX_REDIRECTS) throw AddonException("Addon redirected too many times")
+                authAllowed = authAllowed && addonAuthStillAllowed(currentUrl, next)
+                currentUrl = next
+                continue
+            }
+            if (wait == RETRY_NOW) continue
             quietUntilMs = System.currentTimeMillis() + wait
             attempt++
         }
@@ -473,6 +496,9 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         const val STREAM_TTL_MS = 5 * 60 * 1000L
 
         private const val MAX_RETRIES = 2
+        private const val MAX_REDIRECTS = 3
+        private const val RETRY_NOW = -1L
+        private const val MAX_RESPONSE_BYTES = 4L * 1024 * 1024
         private const val BACKOFF_BASE_MS = 500L
         private const val BACKOFF_CAP_MS = 8_000L
 
@@ -487,22 +513,34 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         private const val PROBE_QUERY = "music"
 
         /**
-         * The shared client, with a ceiling on the whole call.
+         * The shared transport, with a ceiling on the whole call.
          *
-         * Derived from [Http.client] rather than built beside it, so the
-         * connection pool, dispatcher and DNS stay shared with the rest of the
-         * app. What is added is [OkHttpClient.Builder.callTimeout]: the base
-         * client bounds each *read*, which a server dribbling a byte at a time
-         * never trips, and an addon doing that would otherwise hold a
-         * source-resolution slot indefinitely. The spec asks addons to answer
-         * search in under five seconds and streams in under three.
+         * Derived from [Http.transportClient] rather than [Http.client]: an
+         * addon server must never receive the saved WebDAV credential, even
+         * when its hostname happens to match the configured WebDAV server.
          */
-        private val client: OkHttpClient by lazy {
-            Http.client.newBuilder()
-                .callTimeout(20, TimeUnit.SECONDS)
+        internal val client: OkHttpClient by lazy {
+            Http.transportClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .callTimeout(45, TimeUnit.SECONDS)
                 .build()
         }
     }
+}
+
+/** Resolve a redirect against the URL that produced it; null when unusable. */
+internal fun addonRedirectTarget(currentUrl: String, location: String): String? =
+    currentUrl.toHttpUrlOrNull()?.resolve(location)?.toString()
+
+/** Credentials may only follow a redirect that stays on the same host. */
+internal fun addonAuthStillAllowed(currentUrl: String, nextUrl: String): Boolean {
+    val current = currentUrl.toHttpUrlOrNull() ?: return false
+    val next = nextUrl.toHttpUrlOrNull() ?: return false
+    return current.scheme.equals(next.scheme, ignoreCase = true) &&
+        current.host.equals(next.host, ignoreCase = true) &&
+        current.port == next.port
 }
 
 /**

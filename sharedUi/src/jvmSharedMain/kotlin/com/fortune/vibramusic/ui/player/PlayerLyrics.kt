@@ -1,6 +1,7 @@
 package com.fortune.vibramusic.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -50,6 +52,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,8 +113,10 @@ import androidx.compose.ui.platform.LocalDensity
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -1824,8 +1829,11 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    hazeState: HazeState? = null,
+    overlayOpen: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberHaptics()
     val panelPlaying = isPlaying && active
     val clock = rememberLyricClock(trackKey, playhead, isPlaying, active)
     val subReveal = rememberSubLyricsReveal(subLines, trackKey)
@@ -1932,14 +1940,8 @@ internal fun LyricsPanel(
         }
     }
     // Paused, there is no song to follow back to, so a hand scroll should sit
-    // wherever it was left rather than snapping back on these timers.
-    LaunchedEffect(browsingByDrag, activeOnScreen, listState.isScrollInProgress, panelPlaying) {
-        if (panelPlaying && browsingByDrag && activeOnScreen && !listState.isScrollInProgress) {
-            delay(600)
-            browsingByDrag = false
-        }
-    }
-
+    // wherever it was left rather than snapping back on a timer; while playing,
+    // keep manual browse active long enough for the reader to read or tap Sync.
     LaunchedEffect(browsingByDrag, listState.isScrollInProgress, panelPlaying) {
         if (panelPlaying && browsingByDrag && !listState.isScrollInProgress) {
             delay(5_000)
@@ -2068,9 +2070,11 @@ internal fun LyricsPanel(
         return
     }
 
+    Box(modifier = modifier) {
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxSize()
             .bleedHorizontally(PLAYER_GUTTER)
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)
@@ -2562,6 +2566,89 @@ internal fun LyricsPanel(
                     }
                 }
                 }
+            }
+        }
+    }
+
+        val showSyncButton = isSynced && browsingByDrag && !picking &&
+            focusLine >= 0 && focusLine in lines.indices
+        LyricsSyncPill(
+            visible = showSyncButton,
+            hazeState = hazeState,
+            overlayOpen = overlayOpen,
+            onClick = {
+                haptics.play(Haptic.Tap)
+                browsingByDrag = false
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    bottom = when {
+                        centerFocus -> 14.dp
+                        controlsOpen -> 1.dp
+                        else -> 32.dp
+                    },
+                ),
+        )
+    }
+}
+
+/**
+ * Re-sync pill shown immediately whenever synced lyrics are manually scrolled
+ * out of auto-follow. Uses the exact same frosted-glass construction as
+ * [BestPartPill] ([glassFrost] + [vibrantChrome] + [discFill] + [glassRim]).
+ */
+@Composable
+private fun LyricsSyncPill(
+    visible: Boolean,
+    hazeState: HazeState?,
+    overlayOpen: () -> Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val autoMixHold = rememberAutoMixFrostHold()
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 2 },
+        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
+        modifier = modifier,
+    ) {
+        val shape = CircleShape
+        val label = stringResource(Res.string.snap_to_active_line)
+        val chrome = LocalPlayerChrome.current
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen() || autoMixHold())
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label },
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .vibrantChrome(chrome)
+                    .background(discFill(chrome)),
+            )
+            Box(Modifier.matchParentSize().glassRim(shape))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.W700,
+                    color = Color.White,
+                    maxLines = 1,
+                )
             }
         }
     }

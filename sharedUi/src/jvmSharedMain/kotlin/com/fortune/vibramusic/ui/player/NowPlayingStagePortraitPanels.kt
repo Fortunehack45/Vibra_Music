@@ -237,6 +237,8 @@ internal fun BoxScope.NowPlayingStagePortraitLyricsOverlay(env: NowPlayingEnv) {
                 picked = interaction.lyricPicker.picks,
                 onPickLine = interaction.lyricPicker.pick,
                 onTogglePick = interaction.lyricPicker.toggle,
+                hazeState = sheets.playerHaze,
+                overlayOpen = { interaction.overlayOpen.value },
                 modifier = Modifier.fillMaxSize(),
             )
         }

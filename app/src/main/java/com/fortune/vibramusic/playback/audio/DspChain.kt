@@ -3,6 +3,7 @@
 import android.util.Log
 import com.fortune.vibramusic.BuildConfig
 import com.fortune.vibramusic.playback.EqualizerProcessor
+import com.fortune.vibramusic.playback.LoudnessProcessor
 import com.fortune.vibramusic.playback.SpatialAudioProcessor
 import com.fortune.vibramusic.playback.TransitionFilterProcessor
 
@@ -10,28 +11,20 @@ import com.fortune.vibramusic.playback.TransitionFilterProcessor
  * Composite DSP chain executing Siren Music's custom audio processors in their canonical sequence:
  *
  * AudioBlock(Float32) -> SpatialAudioProcessor -> EqualizerProcessor
- *   -> TransitionFilterProcessor -> AudioBlock(Float32)
+ *   -> TransitionFilterProcessor -> LoudnessProcessor -> AudioBlock(Float32)
  *
  * Operates purely on in-place Float32 audio blocks without intermediate fixed-point quantization,
  * preserving full dynamic range and headroom.
  *
- * Loudness normalization is not one of these stages — it runs as a platform
- * `LoudnessEnhancer` effect on the audio session instead, driven by
- * `PlaybackService.setupLoudnessEnhancer`, so it applies to whichever player
- * is audible without needing a seat in this per-sink chain.
- *
- * ## Staying out of the way
- *
- * Every stage here self-bypasses when its own setting is off, returning before
- * it reads a single sample rather than multiplying through by unity. With all
- * three idle the block leaves this class byte-identical to how it arrived,
- * which is what lets [PcmBoundary]'s power-of-two scaling round-trip 16- and
- * 24-bit integers unchanged — see `PrecisionAudioSink.publishOutputExactness`.
+ * Loudness normalization is the last stage, and per sink on purpose: each
+ * player levels the track *it* is playing, so the two sides of a crossfade are
+ * each levelled for their own song — see [LoudnessProcessor].
  */
 class DspChain(
     val spatial: SpatialAudioProcessor = SpatialAudioProcessor(),
     val equalizer: EqualizerProcessor = EqualizerProcessor(),
     val transition: TransitionFilterProcessor = TransitionFilterProcessor(),
+    val loudness: LoudnessProcessor = LoudnessProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -42,6 +35,12 @@ class DspChain(
         spatial.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
+        loudness.configure(sampleRate, channelCount)
+    }
+
+    /** A new track has begun gaplessly on this sink; see [LoudnessProcessor.onStreamBoundary]. */
+    fun onStreamBoundary() {
+        loudness.onStreamBoundary()
     }
 
     override fun process(block: AudioBlock) {
@@ -70,6 +69,13 @@ class DspChain(
         spatial.process(block)
         equalizer.process(block)
         transition.process(block)
+        loudness.holdLimiter = dspNeedsLimiter(
+            equalizerShaping = equalizer.isShaping,
+            spatialEnabled = spatial.enabled,
+            transitionFiltering = transition.isFiltering,
+            echoEngaged = transition.isEchoing,
+        )
+        loudness.process(block)
     }
 
     @Suppress("DEPRECATION")
@@ -77,6 +83,7 @@ class DspChain(
         spatial.flush()
         equalizer.flush()
         transition.flush()
+        loudness.flush()
     }
 
     override fun reset() {
@@ -84,9 +91,18 @@ class DspChain(
         spatial.reset()
         equalizer.reset()
         transition.reset()
+        loudness.reset()
     }
 
     companion object {
         private const val TAG = "DspChain"
     }
 }
+
+/** Whether any stage can lift the mix past full scale and needs the limiter. */
+internal fun dspNeedsLimiter(
+    equalizerShaping: Boolean,
+    spatialEnabled: Boolean,
+    transitionFiltering: Boolean,
+    echoEngaged: Boolean,
+): Boolean = equalizerShaping || spatialEnabled || transitionFiltering || echoEngaged

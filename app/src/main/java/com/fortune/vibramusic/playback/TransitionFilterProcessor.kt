@@ -129,6 +129,10 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
         effectWet = 0f
     }
 
+    /** Whether the feedback delay / reverb is currently adding wet signal. */
+    val isEchoing: Boolean
+        get() = effectType != null && effectWet > 0.001f
+
     val isFiltering: Boolean
         get() = targetLowPassHz < OPEN_HZ || targetHighPassHz > OFF_HZ ||
             currentLowPassHz < OPEN_HZ - SETTLED_HZ || currentHighPassHz > OFF_HZ + SETTLED_HZ ||
@@ -192,11 +196,16 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
             for (f in 0 until subBlock) {
                 val baseIdx = (frameOffset + f) * channelCount
                 for (channel in 0 until channelCount) {
-                    var sample = block.samples[baseIdx + channel]
+                    val raw = block.samples[baseIdx + channel]
+                    var sample = if (raw.isFinite()) raw else 0f
                     if (lowOn) sample = lowPass(channel, sample)
                     if (highOn) sample = highPass(channel, sample)
                     if (eqActive) sample = applyEq(channel, sample)
                     if (fxActive) sample = applyEffects(channel, sample)
+                    if (!sample.isFinite()) {
+                        resetChannelState(channel)
+                        sample = 0f
+                    }
                     // Headroom preserved: no clamping to [-1.0f, +1.0f]
                     block.samples[baseIdx + channel] = sample
                 }
@@ -400,6 +409,29 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
             highA2[stage] = g * a1
             highA3[stage] = g * (g * a1)
             highK[stage] = k
+        }
+    }
+
+    private fun resetChannelState(channel: Int) {
+        for (stage in 0 until STAGES) {
+            val i = (channel * STAGES + stage) * 2
+            if (i + 1 < lowState.size) {
+                lowState[i] = 0f
+                lowState[i + 1] = 0f
+            }
+            if (i + 1 < highState.size) {
+                highState[i] = 0f
+                highState[i + 1] = 0f
+            }
+        }
+        if (channel < eqLowState1.size) {
+            eqLowState1[channel] = 0f
+            eqLowState2[channel] = 0f
+            eqHighState1[channel] = 0f
+        }
+        if (delayBuffer.isNotEmpty() && channelCount > 0) {
+            val writeIdx = delayWriteIndex * channelCount + channel
+            if (writeIdx in delayBuffer.indices) delayBuffer[writeIdx] = 0f
         }
     }
 

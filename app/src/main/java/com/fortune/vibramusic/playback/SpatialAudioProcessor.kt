@@ -90,18 +90,22 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         var lpR = lowpassRight
 
         while (idx < totalSamples) {
-            val left = block.samples[idx]
-            val right = block.samples[idx + 1]
+            val rawLeft = block.samples[idx]
+            val rawRight = block.samples[idx + 1]
+            val left = if (rawLeft.isFinite()) rawLeft else 0f
+            val right = if (rawRight.isFinite()) rawRight else 0f
 
             val mid = (left + right) * 0.5f
             val side = (left - right) * 0.5f * widthGain
             var widenedLeft = mid + side
             var widenedRight = mid - side
 
-            val delayedRight = delayRight[dIdx]
-            val delayedLeft = delayLeft[dIdx]
+            val delayedRight = delayRight[dIdx].let { if (it.isFinite()) it else 0f }
+            val delayedLeft = delayLeft[dIdx].let { if (it.isFinite()) it else 0f }
             lpL += lowpassCoeff * (delayedRight - lpL)
             lpR += lowpassCoeff * (delayedLeft - lpR)
+            if (!lpL.isFinite()) lpL = 0f
+            if (!lpR.isFinite()) lpR = 0f
             widenedLeft += lpL * crossfeedGain
             widenedRight += lpR * crossfeedGain
 
@@ -110,8 +114,10 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             dIdx = (dIdx + 1) % delaySize
 
             // Headroom is preserved: no clamping to [-1.0f, +1.0f]
-            block.samples[idx] = widenedLeft * outputGain
-            block.samples[idx + 1] = widenedRight * outputGain
+            val outL = widenedLeft * outputGain
+            val outR = widenedRight * outputGain
+            block.samples[idx] = if (outL.isFinite()) outL else 0f
+            block.samples[idx + 1] = if (outR.isFinite()) outR else 0f
             idx += 2
         }
 

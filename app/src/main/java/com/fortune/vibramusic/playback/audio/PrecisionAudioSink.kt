@@ -334,6 +334,7 @@ class PrecisionAudioSink(
                 sourceBlock = audioBlock,
                 encoding = outEncoding,
                 outputBuffer = outputByteBuffer,
+                dither = outEncoding == PcmEncoding.PCM_16BIT && inEncoding != PcmEncoding.PCM_16BIT,
             )
             outputByteBuffer.flip()
 
@@ -417,6 +418,13 @@ class PrecisionAudioSink(
 
     override fun handleDiscontinuity() {
         delegate.handleDiscontinuity()
+    }
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        if (isPrecisionActive) {
+            dspChain.onStreamBoundary()
+        }
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
 
     override fun playToEndOfStream() {

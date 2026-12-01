@@ -477,6 +477,8 @@ internal fun NowPlayingStageLandscape(env: NowPlayingEnv) {
                             onPickLine = interaction.lyricPicker.pick,
                             onTogglePick = interaction.lyricPicker.toggle,
                             centerFocus = true,
+                            hazeState = sheets.playerHaze,
+                            overlayOpen = { interaction.overlayOpen.value },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

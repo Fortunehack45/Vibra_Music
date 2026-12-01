@@ -183,6 +183,8 @@ class CrossfadeController(
     private val versionSwapActive: () -> Boolean = { false },
     /** Per-player base volume multiplier (for per-track loudness normalization without session jumps). */
     private val trackVolumeFor: (ExoPlayer) -> Float = { 1f },
+    /** Invoked during blends so per-sink loudness processors can trim overlap headroom cleanly. */
+    private val onBlendHeadroom: (Float) -> Unit = {},
     /** Invoked when a handed-off transition finishes or settles so session effects can reconcile cleanly. */
     private val onFadeFinished: () -> Unit = {},
     private val onArmAutoMixIncoming: (MediaItem) -> Unit = {},
@@ -344,6 +346,8 @@ class CrossfadeController(
      * to an analyzed mix-in point instead.
      */
     private var incomingCueTimeMs: Long = 0L
+    private var fadeAnchorPositionMs: Long = 0L
+    private var tailEndedAtMs: Long = 0L
 
     /**
      * The tempo-stretch ratio applied to the incoming track for the
@@ -495,7 +499,7 @@ class CrossfadeController(
      * attached there would read that as the queue being replaced out from under
      * the very transition it is setting up.
      */
-    private fun listenTo(target: ExoPlayer) {
+    internal fun listenTo(target: ExoPlayer) {
         if (listeningTo === target) return
         listeningTo?.removeListener(listener)
         target.addListener(listener)
@@ -528,7 +532,8 @@ class CrossfadeController(
         tickerJob = null
         listeningTo?.removeListener(listener)
         listeningTo = null
-        active().volume = 1f
+        active().volume = trackVolumeFor(active())
+        onBlendHeadroom(1f)
         AppSettings.smartMixInProgress.value = false
         filters.open()
     }
@@ -570,15 +575,16 @@ class CrossfadeController(
         AppSettings.smartMixInProgress.value = false
         AppSettings.smartTransitionWindow.value = null
         filters.open()
+        onBlendHeadroom(1f)
         render = Render()
         activeProfile = null
 
         if (handedOff) {
-            active().volume = 1f
+            active().volume = trackVolumeFor(active())
             active().setPlaybackSpeed(AppSettings.playbackSpeed.value)
             standby().let(::retire)
         } else {
-            active().volume = 1f
+            active().volume = trackVolumeFor(active())
             active().setPlaybackSpeed(AppSettings.playbackSpeed.value)
             incoming?.let(::retire)
         }
@@ -590,6 +596,8 @@ class CrossfadeController(
         incomingPlaybackRate = 1.0
         outgoingPlaybackRate = 1.0
         phaseLockActive = false
+        fadeAnchorPositionMs = 0L
+        tailEndedAtMs = 0L
         phase = Phase.IDLE
         start()
     }
@@ -1235,6 +1243,12 @@ class CrossfadeController(
         into.volume = 0f
         into.playWhenReady = true
         fadeStartedAt = SystemClock.elapsedRealtime()
+        // If an uncached/unindexed stream clamped its seek behind incomingCueTimeMs
+        // (e.g. starting at 0ms instead of 15s), anchor the fade to its actual opening
+        // position so `elapsed` does not stay pinned at 0ms (holding volume at 0f in
+        // complete silence) until playhead catches up to incomingCueTimeMs.
+        fadeAnchorPositionMs = minOf(incomingCueTimeMs, into.currentPosition.coerceAtLeast(0L))
+        tailEndedAtMs = 0L
         handedOff = false
 
         // The outgoing player holds the whole queue too, and a standard
@@ -1325,7 +1339,7 @@ class CrossfadeController(
         } else {
             val remainingIncoming = player.duration
                 .takeIf { it != C.TIME_UNSET && it > 0L }
-                ?.minus(incomingCueTimeMs)
+                ?.minus(fadeAnchorPositionMs)
                 ?.coerceAtLeast(0L)
             val incomingCap = remainingIncoming?.div(3) ?: Long.MAX_VALUE
             minOf(fadeMs, incomingCap).coerceAtLeast(1L)
@@ -1333,7 +1347,17 @@ class CrossfadeController(
         val elapsed = if (activeProfile != null) {
             (SystemClock.elapsedRealtime() - fadeStartedAt).coerceAtLeast(0L)
         } else {
-            (player.currentPosition - incomingCueTimeMs).coerceAtLeast(0L)
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            if (pos < fadeAnchorPositionMs) {
+                fadeAnchorPositionMs = pos
+            }
+            val posElapsed = (pos - fadeAnchorPositionMs).coerceAtLeast(0L)
+            if (out == null && player.isPlaying) {
+                if (tailEndedAtMs == 0L) tailEndedAtMs = SystemClock.elapsedRealtime()
+                maxOf(posElapsed, (SystemClock.elapsedRealtime() - tailEndedAtMs).coerceAtLeast(0L))
+            } else {
+                posElapsed
+            }
         }
         val progress = (elapsed.toFloat() / span).coerceIn(0f, 1f)
 
@@ -1361,13 +1385,16 @@ class CrossfadeController(
         }
 
         val rise = activeProfile?.incomingGain?.evaluate(progress) ?: riseGain(progress)
-        val fall = activeProfile?.outgoingGain?.evaluate(progress) ?: fallGain(progress)
+        val fall = if (out != null) {
+            activeProfile?.outgoingGain?.evaluate(progress) ?: fallGain(progress)
+        } else {
+            0f
+        }
         // Two overlapping brickwall-limited masters (especially beat-aligned in Automix)
-        // sum constructively in the midrange and low end. Squaring blendHeadroom (i.e. 1 / (rise + fall))
-        // shapes sin/cos into a smooth S-curve where rise*trim + fall*trim == 1.0 across the entire
-        // transition, eliminating any midpoint loudness jump while preserving per-track normalization.
-        val baseTrim = blendHeadroom(rise, fall)
-        val trim = baseTrim * baseTrim
+        // sum constructively in the midrange and low end. Dividing by the gain sum when
+        // sum > 1f keeps correlated peaks within full scale while preserving single-deck unity.
+        val trim = crossfadeHeadroom(rise, fall)
+        onBlendHeadroom(trim)
         val inTrackGain = trackVolumeFor(player)
         val outTrackGain = out?.let(trackVolumeFor) ?: 1f
         player.volume = (rise * trim * inTrackGain).coerceIn(0f, 1f)
@@ -1543,6 +1570,7 @@ class CrossfadeController(
         // Unconditional and idempotent, like the speed reset below: correct
         // whether or not this transition ever filtered anything.
         filters.open()
+        onBlendHeadroom(1f)
         render = Render()
         activeProfile = null
 
@@ -1575,6 +1603,8 @@ class CrossfadeController(
         outgoingPlaybackRate = 1.0
         phaseLockActive = false
         incomingCueTimeMs = 0L
+        fadeAnchorPositionMs = 0L
+        tailEndedAtMs = 0L
         incomingPlaybackRate = 1.0
         preRollMs = 0L
         isPreRolling = false
@@ -2267,4 +2297,12 @@ class CrossfadeController(
         private const val TEMPO_TOLERANCE = 0.005f
         private const val ANCHOR_TOLERANCE_NANOS = 25_000_000L
     }
+}
+
+/**
+ * Shared trim for two tracks overlapping so coherent peaks never exceed full scale.
+ */
+internal fun crossfadeHeadroom(incomingGain: Float, outgoingGain: Float): Float {
+    val sum = incomingGain.coerceAtLeast(0f) + outgoingGain.coerceAtLeast(0f)
+    return if (sum <= 1f) 1f else 1f / sum
 }

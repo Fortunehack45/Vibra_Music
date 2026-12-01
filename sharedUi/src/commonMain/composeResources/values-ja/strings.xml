@@ -296,4 +296,5 @@
     <string name="queue_download">ダウンロード</string>
     <string name="queue_selection_remove">削除</string>
     <string name="queue_add_all_to_playlist">すべてプレイリストに追加</string>
+    <string name="snap_to_active_line">再生中の行に同期</string>
 </resources>

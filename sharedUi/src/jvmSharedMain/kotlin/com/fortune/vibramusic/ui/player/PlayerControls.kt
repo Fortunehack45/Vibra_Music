@@ -1095,7 +1095,7 @@ internal fun CircleGlyph(
  * The star and ⋯ discs' fill at [alpha]: under the blend, the ink at a few
  * times that strength, since a dodge laid on this thinly is next to nothing.
  */
-private fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color =
+internal fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color =
     if (chrome) {
         VibrantChromeInk.copy(alpha = (alpha * CIRCLE_DISC_DODGE_GAIN).coerceAtMost(1f))
     } else {

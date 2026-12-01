@@ -296,4 +296,5 @@
     <string name="queue_download">Download</string>
     <string name="queue_selection_remove">Rimuovi</string>
     <string name="queue_add_all_to_playlist">Aggiungi tutto alla playlist</string>
+    <string name="snap_to_active_line">Sincronizza alla riga attiva</string>
 </resources>

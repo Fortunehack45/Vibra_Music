@@ -102,6 +102,14 @@ class EqualizerProcessor : BaseAudioProcessor() {
         get() = target !== Tuning.OFF
 
     /**
+     * Whether the last float block came out altered. Read by [DspChain] on the
+     * audio thread to keep the end-of-chain limiter engaged for as long as
+     * this can be pushing peaks past full scale.
+     */
+    var isShaping: Boolean = false
+        private set
+
+    /**
      * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
      */
     fun configure(sampleRate: Int, channelCount: Int) {
@@ -128,8 +136,10 @@ class EqualizerProcessor : BaseAudioProcessor() {
 
         val tuning = target
         if (isFlat(tuning) && isSettled(tuning)) {
+            isShaping = false
             return
         }
+        isShaping = true
 
         var remaining = frameCount
         var frameOffset = 0
@@ -142,12 +152,14 @@ class EqualizerProcessor : BaseAudioProcessor() {
             for (f in 0 until subBlock) {
                 val baseIdx = (frameOffset + f) * channelCount
                 for (channel in 0 until channelCount) {
-                    var sample = block.samples[baseIdx + channel]
+                    val raw = block.samples[baseIdx + channel]
+                    var sample = if (raw.isFinite()) raw else 0f
                     for (index in 0 until active) {
                         sample = section(activeSlots[index], channel, sample)
                     }
                     // Headroom is preserved: sample is stored directly as Float
-                    block.samples[baseIdx + channel] = sample * channelGain[channel]
+                    val out = sample * channelGain[channel]
+                    block.samples[baseIdx + channel] = if (out.isFinite()) out else 0f
                 }
             }
             flushDenormals(active)
@@ -182,6 +194,7 @@ class EqualizerProcessor : BaseAudioProcessor() {
         state = FloatArray(0)
         channelGain = FloatArray(0)
         running.fill(false)
+        isShaping = false
         channelCount = 0
         sampleRate = 0
     }
@@ -344,9 +357,17 @@ class EqualizerProcessor : BaseAudioProcessor() {
         val v3 = input - ic2
         val v1 = coeffA1[slot] * ic1 + coeffA2[slot] * v3
         val v2 = ic2 + coeffA2[slot] * ic1 + coeffA3[slot] * v3
-        state[i] = 2f * v1 - ic1
-        state[i + 1] = 2f * v2 - ic2
-        return mixInput[slot] * input + mixBand[slot] * v1 + mixLow[slot] * v2
+        val next1 = 2f * v1 - ic1
+        val next2 = 2f * v2 - ic2
+        val out = mixInput[slot] * input + mixBand[slot] * v1 + mixLow[slot] * v2
+        if (!next1.isFinite() || !next2.isFinite() || !out.isFinite()) {
+            state[i] = 0f
+            state[i + 1] = 0f
+            return 0f
+        }
+        state[i] = next1
+        state[i + 1] = next2
+        return out
     }
 
     private fun clearState(slot: Int) {

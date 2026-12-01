@@ -21,7 +21,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.audiofx.AudioEffect
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -636,15 +635,20 @@ class PlaybackService : MediaLibraryService() {
     private val transitionFilterB = TransitionFilterProcessor()
 
     /**
-     * Applies YouTube's own normalization figure to the shared audio session
-     * — see [setupLoudnessEnhancer]. One instance rather than a pair: [player]
-     * and [spare] are always pinned to the same session id (see where each is
-     * built), so a single effect on that session covers whichever one is
-     * audible without moving at a handoff the way the per-sink processors do.
+     * Per-sink Float32 loudness normalizers — see [LoudnessProcessor].
+     * Replaces platform LoudnessEnhancer so crossfades level each player
+     * independently and mid-song loudness updates never trigger OEM HAL mutes.
      */
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private val loudnessA = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
+    private val loudnessB = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
     private var loudnessRetryJob: Job? = null
+    private val preferredDeviceIds = java.util.WeakHashMap<ExoPlayer, Int>()
+
+    private fun activeLoudness(): LoudnessProcessor =
+        if (activeFilter === transitionFilterA) loudnessA else loudnessB
+
+    private fun spareLoudness(): LoudnessProcessor =
+        if (activeFilter === transitionFilterA) loudnessB else loudnessA
 
     /**
      * When each track was last resolved ahead for its loudness figure, from
@@ -1600,12 +1604,14 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorA,
             equalizerProcessorA,
             transitionFilterA,
+            loudnessA,
             ownsSession = true,
         )
         val sparePlayer = buildPlayer(
             spatialAudioProcessorB,
             equalizerProcessorB,
             transitionFilterB,
+            loudnessB,
             ownsSession = false,
         )
         player = exoPlayer
@@ -1799,10 +1805,17 @@ class PlaybackService : MediaLibraryService() {
                     inFilter().setEffect(type, wet, echoBeats, bpm)
             },
             analysisRunningFor = { item -> trackAnalyzer.isAnalysing(item.mediaId) },
-            onArmIncoming = { item -> player?.let(::warmLoudnessFigures) },
+            onArmIncoming = { item ->
+                spareLoudness().track(item.mediaId, nextMediaId = null)
+                player?.let(::warmLoudnessFigures)
+            },
             versionSwapActive = { versionSwapJob?.isActive == true },
             trackVolumeFor = ::trackVolumeFor,
-            onFadeFinished = { setupLoudnessEnhancer(player?.currentMediaItem?.mediaId) },
+            onBlendHeadroom = { trim ->
+                loudnessA.setBlendTrim(trim)
+                loudnessB.setBlendTrim(trim)
+            },
+            onFadeFinished = { pointLoudnessAtCurrentTrack() },
             onArmAutoMixIncoming = ::prefetchAutoMixIncoming,
         )
 
@@ -2033,6 +2046,10 @@ class PlaybackService : MediaLibraryService() {
             standbyPlayer.shuffleModeEnabled = activePlayer.shuffleModeEnabled
             standbyPlayer.setPlaybackSpeed(activePlayer.playbackParameters.speed)
             standbyPlayer.volume = 0f
+            spareLoudness().track(
+                targetMediaItem.mediaId,
+                newItems.getOrNull(currentIndex + 1)?.mediaId,
+            )
             standbyPlayer.setMediaItems(newItems, currentIndex, alignedStartPos)
             standbyPlayer.playWhenReady = false
             standbyPlayer.prepare()
@@ -2153,8 +2170,9 @@ class PlaybackService : MediaLibraryService() {
 
                     val inGain = sin(progress * (PI / 2.0)).toFloat()
                     val outGain = cos(progress * (PI / 2.0)).toFloat()
-                    val baseTrim = blendHeadroom(inGain, outGain)
-                    val swapTrim = baseTrim * baseTrim
+                    val swapTrim = crossfadeHeadroom(inGain, outGain)
+                    loudnessA.setBlendTrim(swapTrim)
+                    loudnessB.setBlendTrim(swapTrim)
                     val trackGain = trackVolumeFor(activePlayer)
                     standbyPlayer.volume = (inGain * swapTrim * trackGain).coerceIn(0f, 1f)
                     activePlayer.volume = (outGain * swapTrim * trackGain).coerceIn(0f, 1f)
@@ -2167,6 +2185,8 @@ class PlaybackService : MediaLibraryService() {
                 adoptPlayerForVersionSwap(outgoing = activePlayer, incoming = standbyPlayer)
                 onSwapCommitted?.invoke()
             } finally {
+                loudnessA.setBlendTrim(1f)
+                loudnessB.setBlendTrim(1f)
                 if (!smartAlignEnabled) {
                     AppSettings.smartMixInProgress.value = false
                 }
@@ -2196,7 +2216,7 @@ class PlaybackService : MediaLibraryService() {
         filter: TransitionFilterProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(SpatialAudioProcessor(), EqualizerProcessor(), filter))
+        .setRenderersFactory(silenceSkippingRenderers(SpatialAudioProcessor(), EqualizerProcessor(), filter, LoudnessProcessor()))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(
             DefaultLoadControl.Builder()
@@ -2553,6 +2573,9 @@ class PlaybackService : MediaLibraryService() {
             deferPlayToParty = { partySync?.shouldDeferPlay() == true },
             lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         ) { lastPublishedSubtitle }
+        // The version swap installs a new live player; move CrossfadeController's
+        // listener off the retired player onto the incoming one.
+        crossfade?.listenTo(incoming)
 
         incoming.volume = trackVolumeFor(incoming)
         outgoing.stop()
@@ -2903,9 +2926,10 @@ class PlaybackService : MediaLibraryService() {
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         filter: TransitionFilterProcessor,
+        loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -3097,7 +3121,7 @@ class PlaybackService : MediaLibraryService() {
         // quality upgrade never reaches here — it returns early in
         // [Player.Listener.onMediaItemTransition] via [swappingMediaId] — which
         // is precisely what carries the applied gain across the swap.
-        setupLoudnessEnhancer(mediaItem?.mediaId)
+        pointLoudnessAtCurrentTrack(mediaItem?.mediaId)
         scheduleLoudnessRetry(mediaItem?.mediaId)
         warmLoudnessFigures(exoPlayer)
 
@@ -4373,40 +4397,198 @@ class PlaybackService : MediaLibraryService() {
             // NerdStats cleanup for why the pre-upgrade claim has to be
             // captured here rather than looked up again on revert.
             val previousFormat = NerdStats.declaredFormat(mediaId)
-            swappingMediaId = mediaId
-            swapCutAt = SystemClock.elapsedRealtime()
             val upgradedMetadata = now.item.mediaMetadata.buildUpon()
                 .setExtras(Bundle(now.item.mediaMetadata.extras ?: Bundle()).apply {
                     putBoolean(EXTRA_QUALITY_UPGRADED, true)
                 })
                 .build()
-            player.replaceMediaItem(
-                player.currentMediaItemIndex,
-                now.item.buildUpon()
-                    .setUri(upgradedUri)
-                    .setMediaMetadata(upgradedMetadata)
-                    .withResolvedStreamType(stream.url)
-                    .build(),
-            )
+            val upgradedItem = now.item.buildUpon()
+                .setUri(upgradedUri)
+                .setMediaMetadata(upgradedMetadata)
+                .withResolvedStreamType(stream.url)
+                .build()
             val upgradedSourceName = stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
                 ?: "Upgrade"
-            NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
-            NerdStats.recordSource(mediaId, upgradedSourceName)
-            player.seekTo(player.currentMediaItemIndex, now.position)
-            player.prepare()
-            QualityUpgrade.unshelve(mediaId)
-            TrackLog.d("Siren Music", "upgraded to ${stream.format.summary} at ${now.position}ms ($upgradedSourceName)")
-            watchUpgrade(mediaId, now.uri, now.position, now.duration, previousFormat)
+
+            val standbyPlayer = spare
+            val currentIndex = player.currentMediaItemIndex
+            val canSeamlessSwap = player.playWhenReady &&
+                standbyPlayer != null &&
+                currentIndex in 0 until player.mediaItemCount &&
+                versionSwapJob?.isActive != true &&
+                !ListenTogether.state.value.inParty
+
+            if (canSeamlessSwap && standbyPlayer != null) {
+                val baseItems = (0 until player.mediaItemCount).map { idx ->
+                    if (idx == currentIndex) upgradedItem else player.getMediaItemAt(idx)
+                }
+                standbyPlayer.stop()
+                standbyPlayer.clearMediaItems()
+                standbyPlayer.skipSilenceEnabled = player.skipSilenceEnabled
+                standbyPlayer.repeatMode = player.repeatMode
+                standbyPlayer.shuffleModeEnabled = player.shuffleModeEnabled
+                standbyPlayer.setPlaybackSpeed(player.playbackParameters.speed)
+                standbyPlayer.volume = 0f
+                spareLoudness().track(
+                    mediaId,
+                    baseItems.getOrNull(currentIndex + 1)?.mediaId,
+                )
+                standbyPlayer.setMediaItems(baseItems, currentIndex, now.position.coerceAtLeast(0L))
+                standbyPlayer.playWhenReady = false
+                standbyPlayer.prepare()
+
+                val proveDeadline = SystemClock.elapsedRealtime() + UPGRADE_PROVE_MS
+                var standbyReady = false
+                while (isActive && SystemClock.elapsedRealtime() < proveDeadline) {
+                    if (this@PlaybackService.player !== player ||
+                        player.currentMediaItemIndex != currentIndex ||
+                        player.currentMediaItem?.mediaId != mediaId ||
+                        crossfade?.isTransitioning() == true ||
+                        versionSwapJob?.isActive == true
+                    ) {
+                        standbyPlayer.stop()
+                        standbyPlayer.clearMediaItems()
+                        standbyPlayer.volume = 1f
+                        QualityUpgrade.shelve(mediaId, stream)
+                        return@withContext
+                    }
+                    if (standbyPlayer.playbackState == Player.STATE_READY) {
+                        standbyReady = true
+                        break
+                    }
+                    if (standbyPlayer.playerError != null ||
+                        (standbyPlayer.playbackState == Player.STATE_IDLE && standbyPlayer.playerError != null)
+                    ) {
+                        break
+                    }
+                    delay(20)
+                }
+
+                if (!standbyReady ||
+                    (now.duration > 0 && standbyPlayer.duration > 0 && abs(standbyPlayer.duration - now.duration) > upgradeLengthSlackMs)
+                ) {
+                    TrackLog.w("Siren Music", "seamless upgrade failed or disagreed on standby; keeping active stream uninterrupted", about = mediaId)
+                    standbyPlayer.stop()
+                    standbyPlayer.clearMediaItems()
+                    standbyPlayer.volume = 1f
+                    QualityUpgrade.forget(mediaId)
+                    launch(Dispatchers.IO) {
+                        delay(RECOVERY_DELAY_MS)
+                        AudioCache.discardRendition(Uri.parse(upgradedUri))
+                    }
+                    return@withContext
+                }
+
+                // Reconcile any pure queue appends while standby was preparing.
+                if (player.mediaItemCount > baseItems.size) {
+                    val appended = (baseItems.size until player.mediaItemCount).map(player::getMediaItemAt)
+                    standbyPlayer.addMediaItems(appended)
+                }
+
+                standbyPlayer.seekTo(currentIndex, player.currentPosition.coerceAtLeast(0L))
+                if (player.playWhenReady) {
+                    standbyPlayer.play()
+                    val playDeadline = SystemClock.elapsedRealtime() + 600L
+                    while (isActive && !standbyPlayer.isPlaying && SystemClock.elapsedRealtime() < playDeadline) {
+                        if (standbyPlayer.playerError != null) break
+                        delay(10)
+                    }
+                    if (!standbyPlayer.isPlaying && player.isPlaying) {
+                        TrackLog.w("Siren Music", "seamless upgrade standby did not start producing audio; keeping active stream", about = mediaId)
+                        standbyPlayer.stop()
+                        standbyPlayer.clearMediaItems()
+                        standbyPlayer.volume = 1f
+                        QualityUpgrade.forget(mediaId)
+                        launch(Dispatchers.IO) {
+                            delay(RECOVERY_DELAY_MS)
+                            AudioCache.discardRendition(Uri.parse(upgradedUri))
+                        }
+                        return@withContext
+                    }
+                    standbyPlayer.seekTo(currentIndex, player.currentPosition.coerceAtLeast(0L))
+                    val resyncDeadline = SystemClock.elapsedRealtime() + 250L
+                    while (isActive && standbyPlayer.playbackState != Player.STATE_READY && SystemClock.elapsedRealtime() < resyncDeadline) {
+                        delay(10)
+                    }
+                }
+
+                if (this@PlaybackService.player !== player ||
+                    player.currentMediaItemIndex != currentIndex ||
+                    player.currentMediaItem?.mediaId != mediaId ||
+                    crossfade?.isTransitioning() == true
+                ) {
+                    standbyPlayer.stop()
+                    standbyPlayer.clearMediaItems()
+                    standbyPlayer.volume = 1f
+                    QualityUpgrade.shelve(mediaId, stream)
+                    return@withContext
+                }
+
+                swappingMediaId = mediaId
+                swapCutAt = SystemClock.elapsedRealtime()
+                NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
+                NerdStats.recordSource(mediaId, upgradedSourceName)
+                QualityUpgrade.unshelve(mediaId)
+
+                val fadeDurationMs = 300L
+                val fadeStart = SystemClock.elapsedRealtime()
+                try {
+                    while (isActive) {
+                        if (this@PlaybackService.player !== player ||
+                            player.currentMediaItemIndex != currentIndex ||
+                            crossfade?.isTransitioning() == true
+                        ) {
+                            standbyPlayer.stop()
+                            standbyPlayer.clearMediaItems()
+                            standbyPlayer.volume = 1f
+                            player.volume = trackVolumeFor(player)
+                            swappingMediaId = null
+                            return@withContext
+                        }
+                        if (standbyPlayer.playWhenReady != player.playWhenReady) {
+                            standbyPlayer.playWhenReady = player.playWhenReady
+                        }
+                        val progress = ((SystemClock.elapsedRealtime() - fadeStart).toFloat() / fadeDurationMs).coerceIn(0f, 1f)
+                        val inGain = sin(progress * (PI / 2.0)).toFloat()
+                        val outGain = cos(progress * (PI / 2.0)).toFloat()
+                        val swapTrim = crossfadeHeadroom(inGain, outGain)
+                        loudnessA.setBlendTrim(swapTrim)
+                        loudnessB.setBlendTrim(swapTrim)
+                        standbyPlayer.volume = (inGain * swapTrim).coerceIn(0f, 1f)
+                        player.volume = (outGain * swapTrim).coerceIn(0f, 1f)
+                        if (progress >= 1f) break
+                        delay(16)
+                    }
+                    adoptPlayerForVersionSwap(outgoing = player, incoming = standbyPlayer)
+                } finally {
+                    loudnessA.setBlendTrim(1f)
+                    loudnessB.setBlendTrim(1f)
+                }
+                TrackLog.d("Siren Music", "seamlessly upgraded to ${stream.format.summary} at ${standbyPlayer.currentPosition}ms ($upgradedSourceName)")
+                watchUpgrade(mediaId, now.uri, standbyPlayer.currentPosition, now.duration, previousFormat)
+            } else {
+                if (player.playWhenReady && now.position > warmedThrough) {
+                    TrackLog.d("Siren Music", "upgrade deferred: playhead (${now.position}ms) passed warmed window (${warmedThrough}ms) without standby", about = mediaId)
+                    QualityUpgrade.shelve(mediaId, stream)
+                    return@withContext
+                }
+                swappingMediaId = mediaId
+                swapCutAt = SystemClock.elapsedRealtime()
+                player.replaceMediaItem(player.currentMediaItemIndex, upgradedItem)
+                NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
+                NerdStats.recordSource(mediaId, upgradedSourceName)
+                player.seekTo(player.currentMediaItemIndex, now.position)
+                player.prepare()
+                QualityUpgrade.unshelve(mediaId)
+                TrackLog.d("Siren Music", "upgraded to ${stream.format.summary} at ${now.position}ms ($upgradedSourceName)")
+                watchUpgrade(mediaId, now.uri, now.position, now.duration, previousFormat)
+            }
             if (QualityUpgrade.continueAfterLossySwap(mediaId)) {
-                // The immediate JioSaavn improvement stays audible while a
-                // slower lossless source is checked against its higher-quality
-                // floor. Wait for this pass to release `upgradeJob`; otherwise
-                // the second pass would see the first one as still active and
-                // return without starting its lookup.
+                val activeForNextPass = this@PlaybackService.player ?: player
                 val firstPass = upgradeJob
                 scope.launch {
                     firstPass?.join()
-                    lookForBetterCopy(player)
+                    lookForBetterCopy(activeForNextPass)
                 }
             }
             // The opening again, this time sized for Automix rather than for
@@ -5809,6 +5991,7 @@ class PlaybackService : MediaLibraryService() {
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         transition: TransitionFilterProcessor,
+        loudness: LoudnessProcessor,
     ) = object : DefaultRenderersFactory(this) {
         init {
             // Do not force PCM_FLOAT onto an OEM speaker mixer merely because
@@ -5889,7 +6072,7 @@ class PlaybackService : MediaLibraryService() {
             // them for the same reason: it belongs to the listener and
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
-            val dspChain = DspChain(spatial, equalizer, transition)
+            val dspChain = DspChain(spatial, equalizer, transition, loudness)
             return PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -5951,7 +6134,13 @@ class PlaybackService : MediaLibraryService() {
         val usb = preferredUsbDevice()
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
         val preferred = chosen ?: usb.takeIf { AppSettings.preferUsbDac.value }
-        eachPlayer { it.setPreferredAudioDevice(preferred) }
+        val targetDeviceId = preferred?.id ?: -1
+        eachPlayer { exo ->
+            if (preferredDeviceIds[exo] != targetDeviceId) {
+                preferredDeviceIds[exo] = targetDeviceId
+                exo.setPreferredAudioDevice(preferred)
+            }
+        }
 
         val activeDevice = resolveActiveOutputDevice()
         val routeKind = resolveActiveRouteKind(activeDevice)
@@ -6138,12 +6327,14 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorA,
             equalizerProcessorA,
             transitionFilterA,
+            loudnessA,
             ownsSession = true,
         )
         val newSpare = buildPlayer(
             spatialAudioProcessorB,
             equalizerProcessorB,
             transitionFilterB,
+            loudnessB,
             ownsSession = false,
         )
         player = newActive
@@ -6157,12 +6348,9 @@ class PlaybackService : MediaLibraryService() {
         applyEqualizer()
         applySpatialAudioEnabled()
         if (items.isNotEmpty()) {
-            newActive.setMediaItems(items, index.coerceIn(items.indices), position)
-            // By hand, because the listener is attached below this: the
-            // transition `setMediaItems` fires lands before anything is
-            // listening, so the ordinary setup path in [onTrackBecameCurrent]
-            // never runs for the track the rebuild resumes on.
-            setupLoudnessEnhancer(items.getOrNull(index.coerceIn(items.indices))?.mediaId)
+            val safeIdx = index.coerceIn(items.indices)
+            newActive.setMediaItems(items, safeIdx, position)
+            pointLoudnessAtCurrentTrack(items.getOrNull(safeIdx)?.mediaId)
         }
         newActive.addListener(playbackListener)
         newActive.addAnalyticsListener(formatListener)
@@ -6179,10 +6367,9 @@ class PlaybackService : MediaLibraryService() {
         ) { lastPublishedSubtitle }
         applyOutputRoute()
         if (items.isNotEmpty()) newActive.prepare()
-        newActive.playWhenReady = playWhenReady
-
-        oldActive.release()
-        oldSpare.release()
+        // Retire both old focus owners before starting the replacement player so
+        // their teardown cannot steal or abandon audio focus after newActive starts.
+        retireThenStart(oldActive, oldSpare, newActive, playWhenReady)
         TrackLog.i(
             "AUDIO_OUT",
             "live output switch: ${if (enableFloat) "PCM_FLOAT" else "PCM_16BIT"}",
@@ -6309,7 +6496,7 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             AppSettings.loudnessNormalization.collect {
-                setupLoudnessEnhancer(player?.currentMediaItem?.mediaId)
+                pointLoudnessAtCurrentTrack(player?.currentMediaItem?.mediaId)
                 player?.let(::warmLoudnessFigures)
             }
         }
@@ -6373,85 +6560,46 @@ class PlaybackService : MediaLibraryService() {
         spatialAudioProcessorB.enabled = enabled
     }
 
-    private fun trackVolumeFor(target: ExoPlayer): Float {
-        if (!AppSettings.loudnessNormalization.value) return 1f
-        val id = target.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return 1f
-        val loudnessDb = StreamResolver.loudnessDbFor(id) ?: return 1f
-        if (loudnessDb <= 0.0) return 1f
-        val attenuationDb = (-loudnessDb).coerceIn(MIN_LOUDNESS_GAIN_MB / 100.0, 0.0)
-        return Math.pow(10.0, attenuationDb / 20.0).toFloat().coerceIn(0.18f, 1f)
+    private fun trackVolumeFor(@Suppress("UNUSED_PARAMETER") target: ExoPlayer): Float = 1f
+
+    private fun loudnessGainFor(mediaId: String): Float = loudnessGainMb(mediaId)
+        ?.let { mb -> Math.pow(10.0, mb / 2000.0).toFloat() }
+        ?: 1f
+
+    private fun loudnessGainMb(mediaId: String?): Int? {
+        if (!AppSettings.loudnessNormalization.value) return null
+        val id = mediaId?.takeIf { it.isNotBlank() } ?: return null
+        val loudnessDb = StreamResolver.loudnessDbFor(id) ?: return null
+        return (-loudnessDb * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
     }
 
     /**
-     * Gets [loudnessEnhancer] onto whichever audio session [player] and
-     * [spare] currently share, recreating it if a rebuild has moved that
-     * session on.
+     * Points the active player's [LoudnessProcessor] at [mediaId] and its
+     * gapless successor, and publishes the current loudness telemetry.
      */
-    private fun ensureLoudnessEnhancer(sessionId: Int): LoudnessEnhancer? {
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId <= 0) return null
-        val existing = loudnessEnhancer
-        if (existing != null && loudnessEnhancerSessionId == sessionId) return existing
-        runCatching { existing?.release() }
-        val created = runCatching { LoudnessEnhancer(sessionId) }
-            .onFailure { Log.w("VibraMusicLoudness", "could not create LoudnessEnhancer", it) }
-            .getOrNull()
-        loudnessEnhancer = created
-        loudnessEnhancerSessionId = sessionId
-        return created
-    }
-
-    /**
-     * Reads YouTube's own normalization figure for [mediaId] — see
-     * [com.fortune.vibramusic.data.innertube.StreamResolver.loudnessDbFor] — and
-     * applies attenuation per-player via [trackVolumeFor] and positive boost via
-     * the shared session's [LoudnessEnhancer] when not mid-transition.
-     */
-    private fun setupLoudnessEnhancer(mediaId: String?) {
-        val exoPlayer = player ?: return
-        val enabled = AppSettings.loudnessNormalization.value
-        val id = mediaId?.takeIf { it.isNotBlank() }
-        val loudnessDb = id?.let(StreamResolver::loudnessDbFor)
-
-        if (crossfade?.isTransitioning() != true && versionSwapJob?.isActive != true) {
-            exoPlayer.volume = trackVolumeFor(exoPlayer)
+    private fun pointLoudnessAtCurrentTrack(mediaId: String? = player?.currentMediaItem?.mediaId) {
+        val exoPlayer = player
+        val nextId = exoPlayer?.nextMediaItemIndex
+            ?.takeIf { it != C.INDEX_UNSET && it < exoPlayer.mediaItemCount }
+            ?.let { exoPlayer.getMediaItemAt(it).mediaId }
+        activeLoudness().track(mediaId, nextId)
+        if (exoPlayer != null && crossfade?.isTransitioning() != true && versionSwapJob?.isActive != true) {
+            exoPlayer.volume = 1f
         }
-
-        val enhancer = ensureLoudnessEnhancer(exoPlayer.audioSessionId)
-        if (!enabled || loudnessDb == null) {
-            if (crossfade?.isTransitioning() != true || !enabled) {
-                runCatching { enhancer?.enabled = false }
-            }
+        val gainMb = loudnessGainMb(mediaId)
+        val lufs = mediaId?.takeIf { it.isNotBlank() }?.let(StreamResolver::loudnessDbFor)
+        if (gainMb == null || lufs == null) {
             AudioOutputStatus.publishLoudness(gainDb = null, lufs = null)
-            return
+        } else {
+            AudioOutputStatus.publishLoudness(gainDb = gainMb / 100f, lufs = lufs.toFloat())
         }
-        val gainMb = (-loudnessDb * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
-        if (gainMb <= 0) {
-            // Attenuation is applied per-player via trackVolumeFor so overlapping
-            // crossfade/Automix decks never jump or fight over the shared audioSessionId.
-            runCatching {
-                enhancer?.setTargetGain(0)
-                enhancer?.enabled = false
-            }
-        } else if (crossfade?.isTransitioning() != true) {
-            runCatching {
-                enhancer?.setTargetGain(gainMb)
-                enhancer?.enabled = true
-            }.onFailure {
-                Log.w("VibraMusicLoudness", "could not apply loudness gain", it)
-                runCatching { enhancer?.enabled = false }
-            }
-        }
-        AudioOutputStatus.publishLoudness(gainDb = gainMb / 100f, lufs = loudnessDb.toFloat())
     }
 
     /**
      * One retry, a few seconds after a transition, for the track whose
-     * YouTube figure had not resolved yet when [setupLoudnessEnhancer] first
+     * YouTube figure had not resolved yet when [pointLoudnessAtCurrentTrack] first
      * ran — the substitute lookup that wins the race for a JioSaavn or addon
-     * track is often quicker than the YouTube walk running alongside it. Only
-     * fires if the figure is still missing and the track is still current, so
-     * it neither overwrites a value that already arrived nor reaches into a
-     * track the listener has since moved past.
+     * track is often quicker than the YouTube walk running alongside it.
      */
     private fun scheduleLoudnessRetry(mediaId: String?) {
         loudnessRetryJob?.cancel()
@@ -6459,7 +6607,7 @@ class PlaybackService : MediaLibraryService() {
         if (StreamResolver.loudnessDbFor(id) != null) return
         loudnessRetryJob = scope.launch {
             delay(LOUDNESS_RETRY_MS)
-            if (player?.currentMediaItem?.mediaId == id) setupLoudnessEnhancer(id)
+            if (player?.currentMediaItem?.mediaId == id) pointLoudnessAtCurrentTrack(id)
         }
     }
 
@@ -6483,7 +6631,7 @@ class PlaybackService : MediaLibraryService() {
             loudnessWarmups[id] = now
             scope.launch {
                 withContext(Dispatchers.IO) { runCatching { StreamResolver.resolve(id) } }
-                if (player?.currentMediaItem?.mediaId == id) setupLoudnessEnhancer(id)
+                if (player?.currentMediaItem?.mediaId == id) pointLoudnessAtCurrentTrack(id)
             }
         }
     }
@@ -6860,8 +7008,6 @@ class PlaybackService : MediaLibraryService() {
         cancelPrefetch()
         trackAnalyzer.release()
         loudnessRetryJob?.cancel()
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
         // The YouTube Music history entry for whatever was playing, closed out
         // on the same terms as the ListenBrainz submit below: a swipe-away never
         // fires STATE_ENDED, and the tracker's own scope outlives this service,
@@ -8647,4 +8793,11 @@ internal fun isControllerAllowed(
     if (packageName == ownPackage) return true
     if (trusted || automotive || autoCompanion) return true
     return packageName in TRUSTED_CONTROLLER_PACKAGES
+}
+
+/** Releases old focus owners before starting the replacement player. */
+internal fun retireThenStart(oldActive: ExoPlayer, oldSpare: ExoPlayer, newActive: ExoPlayer, playWhenReady: Boolean) {
+    oldActive.release()
+    oldSpare.release()
+    newActive.playWhenReady = playWhenReady
 }

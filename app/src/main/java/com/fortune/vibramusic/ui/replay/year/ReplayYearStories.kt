@@ -4,9 +4,11 @@ import androidx.compose.runtime.snapshotFlow
 import com.fortune.vibramusic.ui.haptics.Haptic
 import com.fortune.vibramusic.ui.haptics.rememberHaptics
 import android.content.Context
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -20,6 +22,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -63,11 +66,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -75,6 +82,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortune.vibramusic.R
 import com.fortune.vibramusic.data.model.Song
 import com.fortune.vibramusic.data.settings.AppSettings
+import com.fortune.vibramusic.ui.components.backdrop.Backdrop
+import com.fortune.vibramusic.ui.components.backdrop.backdrops.layerBackdrop
+import com.fortune.vibramusic.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.fortune.vibramusic.ui.components.backdrop.drawBackdrop
+import com.fortune.vibramusic.ui.components.backdrop.effects.blur
+import com.fortune.vibramusic.ui.components.backdrop.effects.colorControls
+import com.fortune.vibramusic.ui.components.backdrop.effects.lens
+import com.fortune.vibramusic.ui.components.backdrop.highlight.Highlight
+import com.fortune.vibramusic.ui.components.backdrop.shadow.Shadow as BackdropShadow
+import com.fortune.vibramusic.ui.components.isGlassSupported
+import com.fortune.vibramusic.ui.components.liquidGlassButton
 import com.fortune.vibramusic.ui.player.MeshGradientBackground
 import com.fortune.vibramusic.ui.player.rememberArtworkColors
 import com.fortune.vibramusic.ui.replay.BACK_ZONE
@@ -217,6 +235,11 @@ fun ReplayYearStories(
         if (index == slides.lastIndex) onClose() else goTo(index + 1)
     }
 
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val liveGlass = isGlassSupported() && !reduceDynamicBlur
+    val storyBackdrop = rememberLayerBackdrop()
+
     val palette = paletteFor(year, slide)
 
     Box(
@@ -258,25 +281,33 @@ fun ReplayYearStories(
                         )
                     },
             ) {
-                YearBackdrop(slide, palette)
+                // Capture the animated mesh backdrop + slide content into a LayerBackdrop
+                // so the floating Close, Mute, and Share pills refract it with real Liquid Glass.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .then(if (liveGlass) Modifier.layerBackdrop(storyBackdrop) else Modifier),
+                ) {
+                    YearBackdrop(slide, palette, animated = !reduceMotion)
 
-                if (!ready) {
-                    Building()
-                } else {
-                    AnimatedContent(
-                        targetState = index,
-                        transitionSpec = { transitionInto(slides[targetState], forward, reduceMotion) },
-                        label = "year-slide",
-                    ) { shown ->
-                        val live = shown == index
-                        val clock = remember(live, reduceMotion, beats) {
-                            // A card on its way out stays as it finished rather
-                            // than replaying its entrance as it leaves.
-                            if (live) SlideClock({ progress * PAGE_MS }, reduceMotion, beats)
-                            else SlideClock({ Float.MAX_VALUE / 4f }, reduceMotion)
-                        }
-                        androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
-                            YearSlideContent(slides[shown], year, palette)
+                    if (!ready) {
+                        Building()
+                    } else {
+                        AnimatedContent(
+                            targetState = index,
+                            transitionSpec = { transitionInto(slides[targetState], forward, reduceMotion) },
+                            label = "year-slide",
+                        ) { shown ->
+                            val live = shown == index
+                            val clock = remember(live, reduceMotion, beats) {
+                                // A card on its way out stays as it finished rather
+                                // than replaying its entrance as it leaves.
+                                if (live) SlideClock({ progress * PAGE_MS }, reduceMotion, beats)
+                                else SlideClock({ Float.MAX_VALUE / 4f }, reduceMotion, isStill = true)
+                            }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
+                                YearSlideContent(slides[shown], year, palette)
+                            }
                         }
                     }
                 }
@@ -286,30 +317,41 @@ fun ReplayYearStories(
                     count = slides.size,
                     current = index,
                     progress = { progress },
-                    muted = muted,
-                    onMute = {
-                        muted = !muted
-                        writeMuted(context, muted)
-                    },
                     onClose = onClose,
+                    backdrop = if (liveGlass) storyBackdrop else null,
+                    glassPerformance = glassPerformance,
                 )
 
                 if (ready) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 20.dp, bottom = 18.dp)
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .clickable { onShare(slide) },
-                        contentAlignment = Alignment.Center,
+                    // Symmetrical bottom-left Mute and bottom-right Share Liquid Glass pills
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.IosShare,
+                        ReplayGlassCircleButton(
+                            icon = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = stringResource(if (muted) R.string.replay_year_unmute else R.string.replay_year_mute),
+                            size = 44.dp,
+                            iconSize = 20.dp,
+                            backdrop = if (liveGlass) storyBackdrop else null,
+                            glassPerformance = glassPerformance,
+                            onClick = {
+                                muted = !muted
+                                writeMuted(context, muted)
+                            },
+                        )
+                        ReplayGlassCircleButton(
+                            icon = Icons.Rounded.IosShare,
                             contentDescription = stringResource(R.string.share_my_replay),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            size = 44.dp,
+                            iconSize = 20.dp,
+                            backdrop = if (liveGlass) storyBackdrop else null,
+                            glassPerformance = glassPerformance,
+                            onClick = { onShare(slide) },
                         )
                     }
                 }
@@ -319,21 +361,97 @@ fun ReplayYearStories(
 }
 
 /**
- * How a card arrives. Not one slide for all of them: the run alternates between
- * zooming through, rising up and sweeping across, so turning a card feels like
- * a cut rather than a page.
+ * Circular Liquid Glass control for Replay story chrome (Close, Mute, Share):
+ * live backdrop blur, optical lens refraction + chromatic aberration on API 33+,
+ * directional specular rim highlight, and tactile spring press physics.
+ */
+@Composable
+private fun ReplayGlassCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    size: Dp,
+    iconSize: Dp,
+    backdrop: Backdrop?,
+    glassPerformance: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val glassSurface = if (backdrop != null && isGlassSupported()) {
+        val blurPx = with(density) { (if (glassPerformance) 12.dp else 8.dp).toPx() }
+        val lensHeightPx = with(density) { 12.dp.toPx() }
+        val lensAmountPx = with(density) { 15.dp.toPx() }
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { CircleShape },
+            effects = {
+                colorControls(saturation = 1.35f)
+                blur(blurPx)
+                if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lens(
+                        refractionHeight = lensHeightPx,
+                        refractionAmount = lensAmountPx,
+                        depthEffect = true,
+                        chromaticAberration = true,
+                    )
+                }
+            },
+            highlight = { Highlight.Default },
+            shadow = {
+                BackdropShadow(
+                    radius = 10.dp,
+                    offset = DpOffset(0.dp, 2.dp),
+                    color = Color.Black.copy(alpha = 0.25f),
+                )
+            },
+            onDrawSurface = {
+                drawRect(color = Color.White.copy(alpha = 0.14f), size = this.size)
+            },
+            backdropScale = if (glassPerformance) 0.5f else 1f,
+        )
+    } else {
+        Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.22f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(glassSurface)
+            .liquidGlassButton(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+/**
+ * Fluid horizontal slide transitions with subtle depth parallax — matching the
+ * crisp, high-energy horizontal cuts of modern Replay stories.
  */
 private fun transitionInto(slide: YearSlide, forward: Boolean, reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) return fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-    val enterMs = 420
-    val exitMs = 320
-    return when (slide.ordinal % 3) {
-        0 -> (scaleIn(tween(enterMs), initialScale = if (forward) 0.82f else 1.18f) + fadeIn(tween(enterMs))) togetherWith
-            (scaleOut(tween(exitMs), targetScale = if (forward) 1.2f else 0.85f) + fadeOut(tween(exitMs)))
-        1 -> (slideInVertically(tween(enterMs)) { if (forward) it / 2 else -it / 2 } + fadeIn(tween(enterMs))) togetherWith
-            (slideOutVertically(tween(exitMs)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(exitMs)))
-        else -> (slideInHorizontally(tween(enterMs)) { if (forward) it else -it } + fadeIn(tween(enterMs / 2))) togetherWith
-            (slideOutHorizontally(tween(exitMs)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(exitMs)))
+    val enterMs = 460
+    val exitMs = 360
+    val curve = FastOutSlowInEasing
+    return when (slide) {
+        YearSlide.OPENER, YearSlide.SUMMARY ->
+            (scaleIn(tween(enterMs, easing = curve), initialScale = if (forward) 0.92f else 1.08f) +
+                fadeIn(tween(enterMs, easing = curve))) togetherWith
+                (scaleOut(tween(exitMs, easing = curve), targetScale = if (forward) 1.06f else 0.94f) +
+                    fadeOut(tween(exitMs, easing = curve)))
+        else ->
+            (slideInHorizontally(tween(enterMs, easing = curve)) { if (forward) (it * 0.42f).toInt() else -(it * 0.42f).toInt() } +
+                fadeIn(tween(enterMs / 2 + 80, easing = curve))) togetherWith
+                (slideOutHorizontally(tween(exitMs, easing = curve)) { if (forward) -(it * 0.55f).toInt() else (it * 0.55f).toInt() } +
+                    fadeOut(tween(exitMs, easing = curve)))
     }
 }
 
@@ -383,8 +501,8 @@ private fun Building() {
 }
 
 /**
- * The cross, the progress segments, and the name — the Replay story's chrome,
- * with a mute button beside the cross since this one has a soundtrack.
+ * Top story chrome: circular Liquid Glass close button, thin segmented progress bar,
+ * and the `Replay’26` / Vibra Music brand header beneath it.
  */
 @Composable
 private fun YearChrome(
@@ -392,9 +510,9 @@ private fun YearChrome(
     count: Int,
     current: Int,
     progress: () -> Float,
-    muted: Boolean,
-    onMute: () -> Unit,
     onClose: () -> Unit,
+    backdrop: Backdrop? = null,
+    glassPerformance: Boolean = false,
     /**
      * For the shared picture: only the name, where it sits on the story. The
      * buttons and segments keep their room, invisible, so the card below them
@@ -409,21 +527,17 @@ private fun YearChrome(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                contentDescription = stringResource(if (muted) R.string.replay_year_unmute else R.string.replay_year_mute),
-                tint = Color.White,
-                modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onMute).padding(4.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.Close,
+            ReplayGlassCircleButton(
+                icon = Icons.Rounded.Close,
                 contentDescription = stringResource(R.string.close_replay),
-                tint = Color.White,
-                modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClose).padding(4.dp),
+                size = 36.dp,
+                iconSize = 18.dp,
+                backdrop = backdrop,
+                glassPerformance = glassPerformance,
+                onClick = onClose,
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = controls) {
             repeat(count) { i ->
                 // Only the current segment reads the clock, so only it redraws per frame.
@@ -434,10 +548,10 @@ private fun YearChrome(
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Replay ${year % 100}",
+                text = "Replay\u2019${(year % 100).toString().padStart(2, '0')}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.W700,
                 color = Color.White,
@@ -446,32 +560,37 @@ private fun YearChrome(
             Icon(
                 painter = painterResource(R.drawable.ic_logo),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(width = 26.dp, height = 17.dp),
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(16.dp),
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = "Vibra Music",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.W700,
-                color = Color.White.copy(alpha = 0.9f),
+                color = Color.White.copy(alpha = 0.92f),
             )
         }
     }
 }
 
-/** The same backdrop as the ordinary Replay story, card for card. */
+/** Morphing mesh backdrop with gentle contrast scrims at top and bottom. */
 @Composable
-private fun YearBackdrop(slide: YearSlide, palette: com.fortune.vibramusic.ui.player.MeshPalette) {
-    MeshGradientBackground(palette = palette, trackKey = slide.name, animated = false)
+private fun YearBackdrop(
+    slide: YearSlide,
+    palette: com.fortune.vibramusic.ui.player.MeshPalette,
+    animated: Boolean = true,
+) {
+    MeshGradientBackground(palette = palette, trackKey = slide.name, animated = animated)
     Box(
         Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color.Black.copy(alpha = 0.45f),
-                    0.35f to Color.Black.copy(alpha = 0.10f),
-                    1.0f to Color.Black.copy(alpha = 0.34f),
+                    0.0f to Color.Black.copy(alpha = 0.34f),
+                    0.32f to Color.Black.copy(alpha = 0.06f),
+                    0.72f to Color.Black.copy(alpha = 0.12f),
+                    1.0f to Color.Black.copy(alpha = 0.38f),
                 ),
             ),
     )
@@ -492,9 +611,9 @@ private fun paletteFor(year: ReplayYear, slide: YearSlide): com.fortune.vibramus
 @Composable
 internal fun YearCardStill(year: ReplayYear, slide: YearSlide, modifier: Modifier = Modifier) {
     val palette = paletteFor(year, slide)
-    val clock = remember { SlideClock({ PAGE_MS }, reduceMotion = false) }
+    val clock = remember { SlideClock({ PAGE_MS }, reduceMotion = false, isStill = true) }
     Box(modifier.background(Color(0xFF17171A))) {
-        YearBackdrop(slide, palette)
+        YearBackdrop(slide, palette, animated = false)
         androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
             YearSlideContent(slide, year, palette)
         }
@@ -503,8 +622,6 @@ internal fun YearCardStill(year: ReplayYear, slide: YearSlide, modifier: Modifie
             count = year.slides.size,
             current = year.slides.indexOf(slide),
             progress = { 1f },
-            muted = false,
-            onMute = {},
             onClose = {},
             still = true,
         )

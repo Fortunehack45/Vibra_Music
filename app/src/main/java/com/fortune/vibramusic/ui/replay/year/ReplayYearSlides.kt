@@ -29,7 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
@@ -59,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import coil3.compose.AsyncImage
 import com.fortune.vibramusic.R
 import com.fortune.vibramusic.ui.haptics.Haptic
 import com.fortune.vibramusic.data.model.CARD_ART_PX
@@ -149,56 +153,195 @@ private fun SetupLine(text: String, start: Long = 120) {
 @Composable
 private fun ColumnScope.Opener(year: ReplayYear, accent: Color, confetti: List<Color>) {
     val clock = LocalSlideClock.current
+    val summary = year.data.summary
     val reveal = YearSlide.OPENER.revealAtMs
-    // The title first, set and timed like every other card's opening line.
-    SetupLine(
-        stringResource(R.string.replay_year_opener_start) + " " + year.year + " " +
-            stringResource(R.string.replay_year_opener_end),
-    )
-    Spacer(Modifier.height(12.dp))
-    // The year, slammed down a digit at a time onto a wall of the year's
-    // covers drifting past behind it, in whatever height the words above leave.
-    Box(
-        Modifier.fillMaxWidth().weight(1f),
-        contentAlignment = Alignment.Center,
-    ) {
-        CoverWall(year, start = 60L, modifier = Modifier.matchParentSize())
-        // A pool of shade under the digits, so they read over any artwork.
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.radialGradient(
-                        0f to Color.Black.copy(alpha = 0.68f),
-                        0.7f to Color.Black.copy(alpha = 0.3f),
-                        1f to Color.Transparent,
-                    ),
-                ),
-        )
-        Burst(at = reveal, colors = confetti, modifier = Modifier.matchParentSize())
-        Row(Modifier.shake(clock, reveal)) {
-            year.year.toString().forEachIndexed { index, digit ->
+    val shortYear = (year.year % 100).toString().padStart(2, '0')
+    val flashArt = remember(summary) {
+        (summary.artists.mapNotNull { it.artworkUrl } + summary.songs.mapNotNull { it.song.thumbnailUrl })
+            .distinct()
+            .take(5)
+    }
+    val burstArt = remember(summary) {
+        (summary.songs.mapNotNull { it.song.thumbnailUrl } + summary.albums.mapNotNull { it.artworkUrl })
+            .distinct()
+            .take(6)
+    }
+
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        // Phase A (0..2200ms): rapid blurred cover flash behind bold "Replay'26"
+        if (!clock.reduceMotion && !clock.isStill && flashArt.isNotEmpty()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val t = clock.elapsed()
+                        alpha = if (t < 2_250f) 1f - easeOutCubic(window(t, 1_850L, 400L)) else 0f
+                    },
+            ) {
+                flashArt.forEachIndexed { idx, url ->
+                    val slotMs = 450L
+                    val slotStart = idx * slotMs
+                    AsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(24.dp))
+                            .blur(18.dp)
+                            .graphicsLayer {
+                                val t = clock.elapsed()
+                                val inSlot = t >= slotStart && (t < slotStart + slotMs || idx == flashArt.lastIndex)
+                                alpha = if (inSlot) 0.82f else 0f
+                                val p = window(t, slotStart, slotMs)
+                                val s = 1.06f + 0.08f * p
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.55f to Color.Black.copy(alpha = 0.25f),
+                                1f to Color.Black.copy(alpha = 0.55f),
+                            ),
+                        ),
+                )
                 Text(
-                    text = digit.toString(),
-                    style = huge(112.sp).copy(
+                    text = "Replay\u2019$shortYear",
+                    style = huge(58.sp).copy(
                         fontFamily = YearDigits,
-                        shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 6f), blurRadius = 28f),
+                        letterSpacing = (-2).sp,
+                        shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), blurRadius = 20f),
                     ),
                     color = Color.White,
-                    modifier = Modifier.slam(clock, start = 380L + index * 190L, from = 3.2f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 52.dp)
+                        .editorialEnter(clock, start = 120L, duration = 520L, fromY = 20.dp, haptic = Haptic.Tap),
                 )
             }
         }
+
+        // Phase B (2100ms+, and settled for still/reduceMotion): Editorial headline + cascading album pop-burst + CoverWall
+        val mainStart = if (clock.reduceMotion || clock.isStill) 0L else 2_150L
+        Column(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (clock.reduceMotion || clock.isStill) {
+                        alpha = 1f
+                        return@graphicsLayer
+                    }
+                    alpha = easeOutCubic(window(clock.elapsed(), mainStart - 150L, 420L))
+                },
+        ) {
+            SetupLine(
+                stringResource(R.string.replay_year_opener_start) + " " + year.year + " " +
+                    stringResource(R.string.replay_year_opener_end),
+                start = mainStart,
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Drifting cover wall fades in smoothly after the square pop-burst
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            if (clock.reduceMotion || clock.isStill) {
+                                alpha = 1f
+                                return@graphicsLayer
+                            }
+                            alpha = easeOutCubic(window(clock.elapsed(), mainStart + 2_900L, 650L))
+                        },
+                ) {
+                    CoverWall(year, start = mainStart + 2_800L, modifier = Modifier.matchParentSize())
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.radialGradient(
+                                    0f to Color.Black.copy(alpha = 0.58f),
+                                    0.72f to Color.Black.copy(alpha = 0.24f),
+                                    1f to Color.Transparent,
+                                ),
+                            ),
+                    )
+                }
+
+                // Cascading square album art pop-burst
+                if (!clock.reduceMotion && !clock.isStill && burstArt.isNotEmpty()) {
+                    val burstStart = mainStart + 1_150L
+                    val placements = listOf(
+                        Triple(108.dp, (-68).dp, (-78).dp),
+                        Triple(132.dp, 64.dp, (-54).dp),
+                        Triple(118.dp, (-58).dp, 72.dp),
+                        Triple(126.dp, 54.dp, 62.dp),
+                        Triple(220.dp, 0.dp, 0.dp),
+                    )
+                    placements.forEachIndexed { idx, (tileSize, ox, oy) ->
+                        val artUrl = burstArt[idx % burstArt.size]
+                        val tileIn = burstStart + idx * 140L
+                        val tileOut = burstStart + 1_650L + idx * 70L
+                        clock.beat(tileIn + 140L, if (idx == placements.lastIndex) Haptic.Slam else Haptic.Tick)
+                        Cover(
+                            url = artUrl,
+                            fallbackText = "",
+                            size = tileSize,
+                            shape = RoundedCornerShape(10.dp),
+                            px = CARD_ART_PX,
+                            elevated = true,
+                            modifier = Modifier
+                                .offset(x = ox, y = oy)
+                                .graphicsLayer {
+                                    val t = clock.elapsed()
+                                    val pin = easeOutExpo(window(t, tileIn, 340L))
+                                    val pout = easeOutCubic(window(t, tileOut, 380L))
+                                    alpha = pin * (1f - pout)
+                                    val s = (0.55f + 0.45f * pin) * (1f - 0.35f * pout)
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                        )
+                    }
+                }
+
+                // Settled hero Replay'26 wordmark (appears after burst, and always shown on still)
+                val wordmarkStart = if (clock.reduceMotion || clock.isStill) 0L else mainStart + 2_950L
+                Burst(at = wordmarkStart + 120L, colors = confetti, modifier = Modifier.matchParentSize())
+                Text(
+                    text = "Replay\u2019$shortYear",
+                    style = huge(76.sp).copy(
+                        fontFamily = YearDigits,
+                        letterSpacing = (-2.5).sp,
+                        shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 6f), blurRadius = 26f),
+                    ),
+                    color = Color.White,
+                    modifier = Modifier
+                        .shake(clock, wordmarkStart + 120L)
+                        .editorialEnter(clock, start = wordmarkStart, duration = 560L, fromY = 26.dp, fromScale = 0.86f, haptic = Haptic.Slam),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.replay_year_opener_detail),
+                style = Detail.copy(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.W700),
+                color = Color.White,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .editorialEnter(clock, start = if (clock.reduceMotion || clock.isStill) 0L else mainStart + 3_150L, fromY = 22.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
     }
-    Spacer(Modifier.height(12.dp))
-    // Underneath the year, once it has landed.
-    Text(
-        stringResource(R.string.replay_year_opener_detail),
-        style = Detail.copy(fontWeight = FontWeight.W500),
-        color = Color.White.copy(alpha = 0.8f),
-        modifier = Modifier.enter(clock, reveal + 300),
-    )
-    Spacer(Modifier.height(8.dp))
 }
 
 /**
@@ -330,42 +473,68 @@ private fun ColumnScope.Minutes(year: ReplayYear, accent: Color, confetti: List<
     val clock = LocalSlideClock.current
     val summary = year.data.summary
     val reveal = YearSlide.MINUTES.revealAtMs
-    val countFor = 1_900L
+    val countFor = 1_400L
     val landed = reveal + countFor
     clock.beat(landed, Haptic.Slam)
-    SetupLine(stringResource(R.string.replay_year_minutes_start))
-    Spacer(Modifier.weight(0.7f))
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        OrbitRings(start = reveal, color = accent, modifier = Modifier.matchParentSize().aspectRatio(1f))
-        Burst(at = landed, colors = confetti, modifier = Modifier.matchParentSize())
-        Column(Modifier.shake(clock, landed)) {
-            val digits = grouped(summary.minutes).length
-            CountUp(
-                target = summary.minutes,
-                start = reveal,
-                duration = countFor,
-                style = huge(if (digits > 6) 84.sp else 104.sp),
-                modifier = Modifier
-                    .enter(clock, reveal, duration = 320, fromY = 0.dp, fromScale = 0.6f)
-                    .graphicsLayer {
-                        // A punch as the figure lands.
-                        val p = window(clock.elapsed(), landed, 360)
-                        val s = 1f + 0.14f * sin(p * PI.toFloat())
-                        scaleX = s
-                        scaleY = s
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                    },
-                format = ::grouped,
-            )
-            Text(
-                pluralStringResource(R.plurals.replay_year_minutes_word, summary.minutes.toInt().coerceAtLeast(0)),
-                style = huge(40.sp),
-                color = accent,
-                modifier = Modifier.enter(clock, reveal + 250),
-            )
-        }
+
+    val minutesWord = pluralStringResource(
+        R.plurals.replay_year_minutes_word,
+        summary.minutes.toInt().coerceAtLeast(0),
+    )
+
+    // Top-left editorial headline ("This year you listened for" / "42,773 minutes.")
+    SetupLine(stringResource(R.string.replay_year_minutes_start), start = 120L)
+    Spacer(Modifier.height(4.dp))
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.editorialEnter(clock, start = 480L, duration = 520L, fromY = 20.dp),
+    ) {
+        CountUp(
+            target = summary.minutes,
+            start = 520L,
+            duration = countFor,
+            style = Setup.copy(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.W800),
+            format = ::grouped,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "$minutesWord.",
+            style = Setup.copy(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.W800),
+            color = Color.White,
+        )
     }
+
+    Spacer(Modifier.weight(0.7f))
+
+    // Center stage: Giant horizontal scrolling number ticker (Replay 2025 0:09–0:12)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                // Bleed full card width past horizontal padding so the giant ticker runs edge-to-edge
+                val bleed = 22.dp.roundToPx()
+                val fullW = constraints.maxWidth + bleed * 2
+                val placeable = measurable.measure(constraints.copy(minWidth = fullW, maxWidth = fullW))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Burst(at = landed, colors = confetti, modifier = Modifier.matchParentSize())
+        HorizontalTicker(
+            text = grouped(summary.minutes),
+            start = 620L,
+            duration = 6_400L,
+            style = huge(134.sp).copy(
+                fontFamily = YearDigits,
+                letterSpacing = (-4).sp,
+                shadow = Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 4f), blurRadius = 18f),
+            ),
+            color = Color.White,
+        )
+    }
+
     Spacer(Modifier.weight(1f))
+
     val days = summary.minutes / 1_440.0
     val amount = if (days >= 1) {
         stringResource(R.string.replay_year_minutes_days_value, String.format(java.util.Locale.getDefault(), "%.1f", days))
@@ -378,7 +547,7 @@ private fun ColumnScope.Minutes(year: ReplayYear, accent: Color, confetti: List<
             HeadlineRun(amount, bold = true),
             HeadlineRun(" " + stringResource(R.string.replay_year_minutes_days_end), bold = false),
         ),
-        start = landed + 450,
+        start = landed + 250L,
         style = Setup.copy(fontSize = 26.sp, lineHeight = 30.sp),
     )
 }
@@ -632,55 +801,95 @@ private fun ColumnScope.ArtistReveal(year: ReplayYear, accent: Color, confetti: 
     val summary = year.data.summary
     val reveal = YearSlide.ARTIST_REVEAL.revealAtMs
     val top = summary.artists.firstOrNull() ?: return
-    SetupLine(stringResource(R.string.replay_year_artist_start))
+
+    // Top-left editorial hierarchy (matching Replay 2025 Artist card)
+    Text(
+        text = stringResource(R.string.replay_year_artist_start),
+        style = Detail.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.W600),
+        color = Color.White.copy(alpha = 0.78f),
+        modifier = Modifier.editorialEnter(clock, start = 120L, duration = 460L, fromY = 16.dp),
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = top.title,
+        style = huge(34.sp).copy(letterSpacing = (-1).sp, lineHeight = 38.sp),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.editorialEnter(clock, start = reveal + 180L, duration = 560L, fromY = 20.dp, haptic = Haptic.Tap),
+    )
+
     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-        // The countdown: the rest of the top five flicker past before the one.
-        val runners = summary.artists.drop(1).take(4).reversed()
-        val step = if (runners.isEmpty()) 0L else ((reveal - 1_500L) / runners.size).coerceAtMost(420L)
-        runners.forEachIndexed { index, artist ->
-            val rank = runners.size - index + 1
-            val from = 1_500L + index * step
-            clock.beat(from + step / 2, Haptic.Tap)
-            Text(
-                "#$rank  ${artist.title}",
-                style = huge(34.sp).copy(letterSpacing = (-1).sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.graphicsLayer {
-                    val t = clock.elapsed()
-                    val p = window(t, from, step.coerceAtLeast(1))
-                    alpha = if (p <= 0f || p >= 1f) 0f else sin(p * PI.toFloat())
-                    if (!clock.reduceMotion) {
-                        val s = 0.7f + 0.5f * p
-                        scaleX = s
-                        scaleY = s
-                    }
-                },
+        // Countdown: runners-up flicker smoothly before the chorus drop
+        if (!clock.isStill) {
+            val runners = summary.artists.drop(1).take(4).reversed()
+            val step = if (runners.isEmpty()) 0L else ((reveal - 1_200L) / runners.size).coerceAtMost(440L)
+            runners.forEachIndexed { index, artist ->
+                val rank = runners.size - index + 1
+                val from = 1_200L + index * step
+                clock.beat(from + step / 2, Haptic.Tap)
+                Text(
+                    "#$rank  ${artist.title}",
+                    style = huge(32.sp).copy(letterSpacing = (-1).sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.graphicsLayer {
+                        val t = clock.elapsed()
+                        val p = window(t, from, step.coerceAtLeast(1))
+                        alpha = if (p <= 0f || p >= 1f) 0f else sin(p * PI.toFloat())
+                        if (!clock.reduceMotion) {
+                            val s = 0.84f + 0.24f * p
+                            scaleX = s
+                            scaleY = s
+                        }
+                    },
+                )
+            }
+        }
+
+        // Ambient blurred shadow echo drifting behind the portrait
+        if (top.artworkUrl != null) {
+            AsyncImage(
+                model = top.artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(290.dp)
+                    .clip(CircleShape)
+                    .blur(30.dp)
+                    .ambientFloat(clock, reveal + 300L, amplitudeX = 12.dp, amplitudeY = 10.dp, periodMs = 6_400f, phaseOffset = 1.8f)
+                    .graphicsLayer {
+                        val p = easeOutCubic(window(clock.elapsed(), reveal, 700L))
+                        alpha = 0.42f * p
+                    },
             )
         }
-        OrbitRings(start = reveal, color = accent, modifier = Modifier.size(300.dp))
-        Burst(at = reveal + 380, colors = confetti, modifier = Modifier.size(340.dp))
+
+        Burst(at = reveal + 240L, colors = confetti, modifier = Modifier.size(340.dp))
+
+        // Crisp floating circular artist portrait
         Cover(
             url = top.artworkUrl,
             fallbackText = top.title,
-            size = 210.dp,
+            size = 252.dp,
             shape = CircleShape,
             px = HEADER_ART_PX,
             elevated = true,
             modifier = Modifier
-                .breathe(clock, reveal + 900)
-                .slam(clock, reveal, from = 2.4f),
+                .ambientFloat(clock, reveal + 420L, amplitudeX = 7.dp, amplitudeY = 9.dp, periodMs = 5_200f)
+                .editorialEnter(clock, start = reveal, duration = 640L, fromY = 30.dp, fromScale = 0.78f, haptic = Haptic.Slam),
         )
     }
-    KineticText(listOf(HeadlineRun(top.title, bold = true)), start = reveal + 420, style = huge(46.sp).copy(letterSpacing = (-1.5).sp))
-    Spacer(Modifier.height(8.dp))
+
+    // Bottom-left clean editorial stat caption
     Text(
-        stringResource(R.string.replay_year_minutes_together, grouped(top.ms / 60_000)) +
-            "  ·  " + pluralStringResource(R.plurals.replay_play_count, top.plays, grouped(top.plays.toLong())),
-        style = Detail,
-        modifier = Modifier.enter(clock, reveal + 900),
+        text = stringResource(R.string.replay_year_minutes_together, grouped(top.ms / 60_000)) +
+            "\n" + pluralStringResource(R.plurals.replay_play_count, top.plays, grouped(top.plays.toLong())),
+        style = Setup.copy(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.W700),
+        color = Color.White,
+        modifier = Modifier.editorialEnter(clock, start = reveal + 540L, duration = 560L, fromY = 20.dp),
     )
+    Spacer(Modifier.height(6.dp))
 }
 
 @Composable
@@ -689,74 +898,94 @@ private fun ColumnScope.SongReveal(year: ReplayYear, accent: Color, confetti: Li
     val reveal = YearSlide.SONG_REVEAL.revealAtMs
     val top = year.data.summary.songs.firstOrNull() ?: return
     val song = top.song
-    SetupLine(stringResource(R.string.replay_year_song_start))
+
+    // Top-left editorial hierarchy
+    Text(
+        text = stringResource(R.string.replay_year_song_start),
+        style = Detail.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.W600),
+        color = Color.White.copy(alpha = 0.78f),
+        modifier = Modifier.editorialEnter(clock, start = 120L, duration = 460L, fromY = 16.dp),
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = song.title,
+        style = huge(32.sp).copy(letterSpacing = (-1).sp, lineHeight = 36.sp),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.editorialEnter(clock, start = reveal + 180L, duration = 560L, fromY = 20.dp, haptic = Haptic.Tap),
+    )
+    Text(
+        text = song.artist,
+        style = Detail.copy(fontSize = 19.sp, fontWeight = FontWeight.W600),
+        color = Color.White.copy(alpha = 0.82f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.editorialEnter(clock, start = reveal + 340L, duration = 520L, fromY = 14.dp, haptic = null),
+    )
+
     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-        // The wait: a blank sleeve, breathing, until the record turns over.
-        Box(
-            Modifier
-                .size(230.dp)
-                .graphicsLayer {
-                    val t = clock.elapsed()
-                    alpha = 1f - window(t, reveal - 120, 160)
-                    if (!clock.reduceMotion) {
-                        val s = 0.92f + 0.05f * sin(t / 180f)
-                        scaleX = s
-                        scaleY = s
-                        rotationZ = sin(t / 260f) * 3f
+        // Anticipation sleeve pulse before chorus drop
+        if (!clock.isStill) {
+            Box(
+                Modifier
+                    .size(230.dp)
+                    .graphicsLayer {
+                        val t = clock.elapsed()
+                        alpha = 1f - window(t, reveal - 120, 180)
+                        if (!clock.reduceMotion) {
+                            val s = 0.94f + 0.04f * sin(t / 200f)
+                            scaleX = s
+                            scaleY = s
+                        }
                     }
-                }
-                .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("?", style = huge(110.sp), color = Color.White.copy(alpha = 0.75f))
+                    .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("?", style = huge(96.sp), color = Color.White.copy(alpha = 0.75f))
+            }
         }
-        OrbitRings(start = reveal, color = accent, modifier = Modifier.size(320.dp))
-        Burst(at = reveal + 300, colors = confetti, modifier = Modifier.size(360.dp), seed = 11)
+
+        // Ambient blurred halo behind the floating album sleeve
+        if (song.thumbnailUrl != null) {
+            AsyncImage(
+                model = song.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(286.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .blur(30.dp)
+                    .ambientFloat(clock, reveal + 300L, amplitudeX = 11.dp, amplitudeY = 9.dp, periodMs = 6_200f, phaseOffset = 2.1f)
+                    .graphicsLayer {
+                        val p = easeOutCubic(window(clock.elapsed(), reveal, 700L))
+                        alpha = 0.42f * p
+                    },
+            )
+        }
+
+        Burst(at = reveal + 240L, colors = confetti, modifier = Modifier.size(360.dp), seed = 11)
+
+        // Crisp floating rounded-square album cover
         Cover(
             url = song.thumbnailUrl,
             fallbackText = song.title,
-            size = 236.dp,
-            shape = RoundedCornerShape(10.dp),
+            size = 244.dp,
+            shape = RoundedCornerShape(16.dp),
             px = HEADER_ART_PX,
             elevated = true,
             modifier = Modifier
-                .breathe(clock, reveal + 900)
-                .graphicsLayer {
-                    if (clock.reduceMotion) return@graphicsLayer
-                    // The sleeve turning over as it lands.
-                    rotationY = 90f * (1f - easeOutCubic(window(clock.elapsed(), reveal, 420)))
-                    cameraDistance = 14f * density
-                }
-                .slam(clock, reveal, from = 1.8f),
+                .ambientFloat(clock, reveal + 420L, amplitudeX = 7.dp, amplitudeY = 9.dp, periodMs = 5_400f)
+                .editorialEnter(clock, start = reveal, duration = 640L, fromY = 30.dp, fromScale = 0.80f, haptic = Haptic.Slam),
         )
     }
-    // The title typed out a letter at a time, each one felt as it appears. Only
-    // as far as two lines can show; the rest is cut off anyway.
-    for (i in 1..song.title.length.coerceAtMost(TYPED_FELT)) clock.beat(reveal + TYPE_DELAY + i * TYPE_MS, Haptic.Tick)
-    val typed by remember(song.title, clock) {
-        derivedStateOf {
-            if (clock.reduceMotion) return@derivedStateOf song.title.length
-            ((clock.elapsed() - reveal - TYPE_DELAY) / TYPE_MS).toInt().coerceIn(0, song.title.length)
-        }
-    }
+
     Text(
-        song.title.take(typed),
-        style = huge(42.sp).copy(letterSpacing = (-1.2).sp),
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
-    Text(
-        song.artist,
-        style = Detail.copy(fontSize = 21.sp),
-        color = accent,
-        modifier = Modifier.enter(clock, reveal + 600),
+        text = pluralStringResource(R.plurals.replay_year_played_times, top.plays, grouped(top.plays.toLong())),
+        style = Setup.copy(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.W700),
+        color = Color.White,
+        modifier = Modifier.editorialEnter(clock, start = reveal + 540L, duration = 560L, fromY = 20.dp),
     )
     Spacer(Modifier.height(6.dp))
-    Text(
-        pluralStringResource(R.plurals.replay_year_played_times, top.plays, grouped(top.plays.toLong())),
-        style = Detail,
-        modifier = Modifier.enter(clock, reveal + 900),
-    )
 }
 
 /** A chart of up to five, cascading in a row at a time, the first one larger. */
@@ -874,37 +1103,144 @@ private fun ColumnScope.Months(year: ReplayYear, accent: Color) {
 private fun ColumnScope.Discovery(year: ReplayYear, accent: Color) {
     val clock = LocalSlideClock.current
     val summary = year.data.summary
-    val reveal = YearSlide.DISCOVERY.revealAtMs
-    SetupLine(stringResource(R.string.replay_year_discovery_start))
-    Spacer(Modifier.weight(0.5f))
+    val albumTiles = remember(summary) {
+        (summary.albums.mapNotNull { it.artworkUrl } + summary.songs.mapNotNull { it.song.thumbnailUrl })
+            .distinct()
+            .take(9)
+    }
+    val artistTiles = remember(summary) {
+        summary.artists.mapNotNull { it.artworkUrl }.distinct().take(6)
+    }
     val stats = listOf(
         summary.distinctSongs to R.plurals.replay_year_songs_word,
         summary.distinctArtists to R.plurals.replay_year_artists_word,
         summary.distinctAlbums to R.plurals.replay_year_albums_word,
     ).filter { it.first > 0 }
-    stats.forEachIndexed { index, (count, word) ->
-        val start = reveal + index * 550L
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.enter(clock, start, fromX = (-160).dp, fromY = 0.dp),
+
+    val statsStart = if (clock.reduceMotion || clock.isStill || albumTiles.isEmpty()) 0L else 4_800L
+
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        // Phase A & B (0..4,900ms, live only): 3x3 cascading album grid -> circular artist portraits cascade
+        if (!clock.reduceMotion && !clock.isStill && albumTiles.isNotEmpty()) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val t = clock.elapsed()
+                        val exit = easeOutCubic(window(t, 4_250L, 650L))
+                        alpha = 1f - exit
+                        translationY = 140.dp.toPx() * exit
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val cell = (maxWidth - 12.dp) / 3f
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (row in 0 until 3) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (col in 0 until 3) {
+                                val idx = row * 3 + col
+                                val artUrl = albumTiles[idx % albumTiles.size]
+                                val tileIn = 180L + idx * 115L
+                                val morphStart = 2_450L + idx * 95L
+                                val artistUrl = artistTiles.getOrNull(idx % artistTiles.size.coerceAtLeast(1))
+                                clock.beat(tileIn + 90L, Haptic.Tick)
+                                Box(Modifier.size(cell)) {
+                                    // Square album cover snaps into grid
+                                    Cover(
+                                        url = artUrl,
+                                        fallbackText = "",
+                                        size = cell,
+                                        shape = RoundedCornerShape(6.dp),
+                                        px = CARD_ART_PX,
+                                        modifier = Modifier.graphicsLayer {
+                                            val t = clock.elapsed()
+                                            val pin = easeOutExpo(window(t, tileIn, 340L))
+                                            val out = if (artistUrl != null && idx < 6) {
+                                                easeOutCubic(window(t, morphStart, 360L))
+                                            } else {
+                                                0f
+                                            }
+                                            alpha = pin * (1f - out)
+                                            val s = (0.68f + 0.32f * pin) * (1f - 0.18f * out)
+                                            scaleX = s
+                                            scaleY = s
+                                        },
+                                    )
+                                    // Circular artist portrait cascades in over the grid (Replay 2025 0:16–0:18)
+                                    if (artistUrl != null && idx < 6) {
+                                        Cover(
+                                            url = artistUrl,
+                                            fallbackText = "",
+                                            size = cell,
+                                            shape = CircleShape,
+                                            px = CARD_ART_PX,
+                                            modifier = Modifier.graphicsLayer {
+                                                val t = clock.elapsed()
+                                                val pin = easeOutExpo(window(t, morphStart, 420L))
+                                                alpha = pin
+                                                val s = 0.52f + 0.48f * pin
+                                                scaleX = s
+                                                scaleY = s
+                                                translationY = (-18).dp.toPx() * (1f - pin)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Phase C (4,800ms+, and settled for YearCardStill): Bold stacked discovery typography
+        Column(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (clock.reduceMotion || clock.isStill) {
+                        alpha = 1f
+                        return@graphicsLayer
+                    }
+                    alpha = easeOutCubic(window(clock.elapsed(), statsStart - 200L, 420L))
+                },
         ) {
-            CountUp(
-                target = count.toLong(),
-                start = start,
-                duration = 1_300,
-                style = huge(80.sp),
-                color = if (index == 0) accent else Color.White,
-                format = ::grouped,
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                pluralStringResource(word, count),
-                style = huge(28.sp).copy(letterSpacing = (-0.5).sp),
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
+            SetupLine(stringResource(R.string.replay_year_discovery_start), start = statsStart)
+            Spacer(Modifier.weight(0.45f))
+            stats.forEachIndexed { index, (count, word) ->
+                val start = statsStart + 260L + index * 460L
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.editorialEnter(
+                        clock,
+                        start = start,
+                        duration = 620L,
+                        fromX = 120.dp,
+                        fromY = 0.dp,
+                        haptic = Haptic.Tap,
+                    ),
+                ) {
+                    CountUp(
+                        target = count.toLong(),
+                        start = start,
+                        duration = 1_100L,
+                        style = huge(76.sp).copy(fontFamily = YearDigits),
+                        color = Color.White,
+                        format = ::grouped,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        pluralStringResource(word, count),
+                        style = huge(30.sp).copy(letterSpacing = (-0.5).sp),
+                        color = if (index == 0) accent else Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            Spacer(Modifier.weight(1f))
         }
     }
-    Spacer(Modifier.weight(1f))
 }
 
 @Composable

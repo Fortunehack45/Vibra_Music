@@ -75,7 +75,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -115,8 +114,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
@@ -316,6 +313,7 @@ import com.fortune.vibramusic.ui.replay.ReplayShareSheet
 import com.fortune.vibramusic.ui.replay.ReplayStories
 import com.fortune.vibramusic.ui.replay.ReplayStoryPage
 import com.fortune.vibramusic.ui.replay.rememberReplayState
+import com.fortune.vibramusic.ui.replay.year.ReplayYearBadge
 import com.fortune.vibramusic.ui.replay.year.ReplayYearHost
 import com.fortune.vibramusic.ui.replay.year.rememberReplayYear
 import com.fortune.vibramusic.ui.theme.VibraMusicTheme
@@ -2205,6 +2203,19 @@ private fun VibraMusicApp(
             showReplayYear = true
         }
     }
+    val replayYearDescription = replayYear?.let {
+        stringResource(R.string.replay_year_open, it.year.toString())
+    }
+    val replayYearBadge = remember(replayYear, replayYearDescription) {
+        replayYear?.let { year ->
+            ReplayYearBadge(
+                year = year.year,
+                artworkUrl = year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl,
+                contentDescription = replayYearDescription.orEmpty(),
+                onOpen = openReplayYear,
+            )
+        }
+    }
 
     // ---- The track in the player ----
     // Whatever started this track knew its title and its artwork, but rarely
@@ -3160,6 +3171,7 @@ private fun VibraMusicApp(
                             state = visibleHomeState,
                             listState = homeListState,
                             title = stringResource(R.string.listen_now),
+                            replayYear = replayYearBadge,
                             signedIn = signedIn,
                             onSignIn = { webSession = WebSessionMode.SIGN_IN },
                             topPicks = topPicks,
@@ -3778,41 +3790,6 @@ private fun VibraMusicApp(
                                 ?.firstOrNull { it.profileId == activeProfileId }
                                 ?.avatar
                                 ?: googleAccounts.firstOrNull()?.profiles?.firstOrNull { !it.avatar.isNullOrBlank() }?.avatar
-
-                            if (inHomeTab && replayYear != null) {
-                                val replayYearDesc = stringResource(R.string.replay_year_open, replayYear.year)
-                                val chipContentColor = if (glassActive) glassContentColor() else MaterialTheme.colorScheme.primary
-                                val chipBgColor = if (glassActive) {
-                                    glassContentColor().copy(alpha = 0.14f)
-                                } else {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .padding(end = 6.dp)
-                                        .clip(CircleShape)
-                                        .background(chipBgColor)
-                                        .clickable(onClick = openReplayYear)
-                                        .semantics { contentDescription = replayYearDesc }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = chipContentColor,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = replayYear.year.toString(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = chipContentColor,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
 
                             val inLibraryTab = !showHistory && !showSpotifyLibrary && !showReplay && !showDiscord && libraryShowAll == null &&
                                 detail == null && selectedTab == TAB_LIBRARY

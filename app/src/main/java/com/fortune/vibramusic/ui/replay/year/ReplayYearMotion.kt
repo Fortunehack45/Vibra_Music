@@ -1,9 +1,12 @@
 package com.fortune.vibramusic.ui.replay.year
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -12,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -27,6 +31,7 @@ import com.fortune.vibramusic.ui.replay.HeadlineRun
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -44,6 +49,8 @@ class SlideClock(
     val reduceMotion: Boolean,
     /** Where this card's haptics are written down; null on a card that is leaving. */
     val beats: HapticBeats? = null,
+    /** True when rendered as a static shareable frame (YearCardStill). */
+    val isStill: Boolean = false,
 ) {
     /**
      * Asks for [haptic] at [atMs] into the card. Called by each animation as it
@@ -104,6 +111,10 @@ fun easeOutCubic(x: Float): Float = 1f - (1f - x).let { it * it * it }
 fun easeInOutCubic(x: Float): Float =
     if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).let { it * it * it } / 2f
 
+/** Crisp exponential deceleration — high initial velocity into a silky stop. */
+fun easeOutExpo(x: Float): Float =
+    if (x >= 1f) 1f else if (x <= 0f) 0f else 1f - 2f.pow(-10f * x)
+
 /** Past the end and back: the spring-like overshoot the entrances land with. */
 fun easeOutBack(x: Float, overshoot: Float = 1.70158f): Float {
     val c3 = overshoot + 1f
@@ -156,6 +167,33 @@ private fun Modifier.enterLayer(
 }
 
 /**
+ * Clean editorial reveal: fast ease-out-expo rise and fade with zero bounce,
+ * matching bold headline and caption choreography.
+ */
+fun Modifier.editorialEnter(
+    clock: SlideClock,
+    start: Long,
+    duration: Long = 540,
+    fromY: Dp = 24.dp,
+    fromX: Dp = 0.dp,
+    fromScale: Float = 1f,
+    haptic: Haptic? = Haptic.Tick,
+): Modifier {
+    if (haptic != null) clock.beat(start + duration * 35 / 100, haptic)
+    return graphicsLayer {
+        val p = window(clock.elapsed(), start, duration)
+        alpha = easeOutCubic((p * 1.8f).coerceAtMost(1f))
+        if (clock.reduceMotion) return@graphicsLayer
+        val e = easeOutExpo(p)
+        translationY = fromY.toPx() * (1f - e)
+        translationX = fromX.toPx() * (1f - e)
+        val s = fromScale + (1f - fromScale) * e
+        scaleX = s
+        scaleY = s
+    }
+}
+
+/**
  * The big reveal: drops in from far too big, lands hard, and shakes the frame
  * for a moment as it hits.
  */
@@ -204,13 +242,99 @@ fun Modifier.breathe(clock: SlideClock, start: Long, amount: Float = 0.025f, per
         scaleY = s
     }
 
+/**
+ * Slow, ambient organic floating drift (figure-eight orbital sway + subtle scale breath)
+ * for hero artist portraits and album covers over the morphing mesh backdrop.
+ */
+fun Modifier.ambientFloat(
+    clock: SlideClock,
+    start: Long,
+    amplitudeX: Dp = 7.dp,
+    amplitudeY: Dp = 9.dp,
+    periodMs: Float = 5_400f,
+    phaseOffset: Float = 0f,
+): Modifier = graphicsLayer {
+    if (clock.reduceMotion || clock.isStill) return@graphicsLayer
+    val after = clock.elapsed() - start
+    if (after <= 0f) return@graphicsLayer
+    val ramp = (after / 900f).coerceAtMost(1f)
+    val theta = 2f * PI.toFloat() * after / periodMs + phaseOffset
+    translationX = amplitudeX.toPx() * ramp * sin(theta)
+    translationY = amplitudeY.toPx() * ramp * cos(theta * 0.75f)
+    val s = 1f + 0.022f * ramp * sin(theta * 0.5f)
+    scaleX = s
+    scaleY = s
+}
+
+/**
+ * Giant scrolling horizontal ticker (right-to-left) for big stats and numbers.
+ * In live playback it glides across the full viewport; on reduced motion or
+ * static share renders it frames cleanly centered.
+ */
+@Composable
+fun HorizontalTicker(
+    text: String,
+    start: Long,
+    duration: Long,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
+    val clock = LocalSlideClock.current
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds(),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val viewportPx = constraints.maxWidth.toFloat()
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .wrapContentWidth(Alignment.Start, unbounded = true)
+                .graphicsLayer {
+                    if (clock.reduceMotion || clock.isStill) {
+                        val fitScale = if (size.width > viewportPx && size.width > 0f) {
+                            (viewportPx / size.width).coerceIn(0.45f, 1f)
+                        } else {
+                            1f
+                        }
+                        scaleX = fitScale
+                        scaleY = fitScale
+                        translationX = (viewportPx - size.width) / 2f
+                        alpha = 1f
+                        return@graphicsLayer
+                    }
+                    val t = clock.elapsed()
+                    val p = window(t, start, duration)
+                    if (p <= 0f) {
+                        alpha = 0f
+                        return@graphicsLayer
+                    }
+                    // Smooth entry fade + exit fade only if it fully crosses;
+                    // loop smoothly after the first sweep so it never goes blank on long holds.
+                    val elapsedAfter = (t - start).coerceAtLeast(0f)
+                    val cycle = duration.toFloat().coerceAtLeast(1f)
+                    val phase = (elapsedAfter % cycle) / cycle
+                    val startX = viewportPx * 1.05f
+                    val endX = -size.width - viewportPx * 0.12f
+                    translationX = startX + (endX - startX) * phase
+                    alpha = easeOutCubic((p * 6f).coerceAtMost(1f))
+                },
+        )
+    }
+}
+
 // ── Words ───────────────────────────────────────────────────────────────────
 
 /**
- * A sentence that arrives a word at a time, each word rising and turning into
+ * A sentence that arrives a word at a time, each word rising smoothly into
  * place a beat after the one before it. The emphasised runs are set heavy and
- * the rest light, as on the ordinary Replay story, so the number is still the
- * loud part of an ordinary sentence.
+ * the rest light, so the key figure stands out naturally.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -231,7 +355,7 @@ fun KineticText(
     }
     // Each word is its own text, carrying its side bearings into the gap, so the
     // gap is set well under a typed space to read as one.
-    val gap = style.fontSize.value.dp * 0.16f
+    val gap = style.fontSize.value.dp * 0.18f
     FlowRow(
         modifier = modifier,
         horizontalArrangement = if (center) Arrangement.spacedBy(gap, Alignment.CenterHorizontally) else Arrangement.spacedBy(gap),
@@ -240,13 +364,13 @@ fun KineticText(
             Text(
                 text = word,
                 style = style,
-                fontWeight = if (bold) FontWeight.W900 else FontWeight.W500,
-                color = if (bold) color else color.copy(alpha = 0.82f),
-                modifier = Modifier.enter(
+                fontWeight = if (bold) FontWeight.W800 else FontWeight.W500,
+                color = if (bold) color else color.copy(alpha = 0.84f),
+                modifier = Modifier.editorialEnter(
                     clock,
                     start = start + index * stagger,
-                    fromY = 30.dp,
-                    fromRotation = if (index % 2 == 0) 7f else -5f,
+                    duration = 480,
+                    fromY = 22.dp,
                 ),
             )
         }

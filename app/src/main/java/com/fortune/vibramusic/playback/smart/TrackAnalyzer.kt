@@ -46,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
 import kotlin.math.max
 import java.util.Locale
@@ -192,6 +193,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
 
     private fun discardsOf(key: String): Int = discarded[key] ?: 0
 
+    @Volatile
+    private var released = false
+
     private val executor = Executors.newFixedThreadPool(
         Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
     ) { runnable ->
@@ -232,15 +236,20 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      * which is not having it at all.
      */
     private fun restoreOnce(trackId: String) {
+        if (released || executor.isShutdown) return
         if (results.containsKey(trackId)) return
         // The set doubles as the once-guard: add() is true only for the first
         // caller, so a track with nothing stored is looked for once per session
         // rather than on every tick.
         if (!restoreAttempted.add(trackId)) return
-        executor.execute {
-            val stored = store.load(trackId) ?: return@execute
-            Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
-            results.putIfAbsent(trackId, stored)
+        try {
+            executor.execute {
+                val stored = store.load(trackId) ?: return@execute
+                Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
+                results.putIfAbsent(trackId, stored)
+            }
+        } catch (_: RejectedExecutionException) {
+            restoreAttempted.remove(trackId)
         }
     }
 
@@ -376,9 +385,11 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             cache.requestAnalysisHead(analysisUri)
             return
         }
+        if (released || executor.isShutdown) return
         if (!running.add(trackId)) return
 
-        executor.execute {
+        try {
+            executor.execute {
             try {
                 // Efficient mode yields to decoding and playback rather than
                 // competing for a core. Thread count remains the speed knob.
@@ -483,6 +494,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                     vocals.release()
                 }
             }
+            }
+        } catch (_: RejectedExecutionException) {
+            running.remove(trackId)
         }
     }
 
@@ -1342,6 +1356,13 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
     )
 
     fun release() {
+        released = true
+        synchronized(Companion) {
+            if (instance === this) {
+                instance = null
+                cache.onHeadReady = null
+            }
+        }
         executor.shutdownNow()
         sourceResolutionScope.cancel()
         sourceAnalysisUris.clear()
@@ -1365,11 +1386,11 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         @Volatile
         private var instance: TrackAnalyzer? = null
 
-        fun peekInstance(): TrackAnalyzer? = instance
+        fun peekInstance(): TrackAnalyzer? = instance?.takeUnless { it.released || it.executor.isShutdown }
 
         fun getInstance(context: Context, cache: AudioCache = AudioCache): TrackAnalyzer {
-            return instance ?: synchronized(this) {
-                instance ?: run {
+            return instance?.takeUnless { it.released || it.executor.isShutdown } ?: synchronized(this) {
+                instance?.takeUnless { it.released || it.executor.isShutdown } ?: run {
                     val appContext = runCatching { context.applicationContext }.getOrNull() ?: context
                     TrackAnalyzer(appContext, cache).also { analyzer ->
                         instance = analyzer

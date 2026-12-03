@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -87,6 +88,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -688,94 +690,81 @@ private fun ReplayIntroCurtain(year: ReplayYear) {
         clock.animateTo(INTRO_STACK_MS.toFloat(), tween(INTRO_STACK_MS.toInt(), easing = LinearEasing))
     }
 
-    val digitStyle = TextStyle(
-        fontFamily = StoryHeroDigits,
-        fontSize = 148.sp,
-        lineHeight = 148.sp,
-        fontWeight = FontWeight.W900,
-        letterSpacing = (-6).sp,
-        color = Color.White,
-    )
-
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .clipToBounds(),
     ) {
-        val reelHeight = maxHeight * 1.18f
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(reelHeight)
-                .graphicsLayer {
-                    val t = clock.value
-                    val vh = size.height / 1.18f
-                    val restY = -vh * 0.14f
-                    val driftEndY = -vh * 0.17f
-                    translationY = when {
-                        t < 240f -> vh + 24f
-                        t < 1_160f -> {
-                            val p = easeOutExpo(window(t, 240L, 920L))
-                            vh + (restY - vh) * p
-                        }
-                        t < 1_780f -> {
-                            val p = window(t, 1_160L, 620L)
-                            restY + (driftEndY - restY) * p
-                        }
-                        else -> {
-                            val p = window(t, 1_780L, 840L)
-                            val e = p * p * p * p
-                            driftEndY + (-size.height - 40f - driftEndY) * e
-                        }
-                    }
-                },
-        ) {
-            // Tile 1: Album Cover 1 (wide landscape crop)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1.18f)
-                    .clipToBounds(),
-            ) {
-                art.getOrNull(0)?.let { url ->
-                    AsyncImage(
-                        model = url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+        val tSec = clock.value / 1_000f
+        val s0 = evalSeam(tSec, INTRO_SEAM_0)
+        val s1 = maxOf(s0, evalSeam(tSec, INTRO_SEAM_1))
+        val s2 = maxOf(s1, evalSeam(tSec, INTRO_SEAM_2))
+        val s3 = maxOf(s2, evalSeam(tSec, INTRO_SEAM_3))
+        val s4 = maxOf(s3, evalSeam(tSec, INTRO_SEAM_4))
+        val s5 = maxOf(s4, evalSeam(tSec, INTRO_SEAM_5))
+        val totalH = maxHeight
+        val digitSp = with(LocalDensity.current) { (totalH * 0.255f).toSp() }
+        val digitStyle = remember(digitSp) {
+            TextStyle(
+                fontFamily = StoryHeroDigits,
+                fontSize = digitSp,
+                lineHeight = digitSp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-6).sp,
+                color = Color.White,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            )
+        }
 
-            // Tile 2: Giant full-width bold white "20" flush against adjacent seams
+        // Tile 0: User Album Cover 1 [s0 .. s1], pinned to top seam so art stays crisp while compressed
+        IntroAccordionBand(rawTop = s0, rawBot = s1, totalH = totalH) { clipShift ->
+            art.getOrNull(0)?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(totalH * 0.56f)
+                        .offset(y = -clipShift),
+                )
+            }
+        }
+
+        // Tile 1: Giant full-width "20" [s1 .. s2], top-pinned & cleanly clipped by arriving strips
+        IntroAccordionBand(rawTop = s1, rawBot = s2, totalH = totalH) { clipShift ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.98f)
-                    .clipToBounds(),
-                contentAlignment = Alignment.Center,
+                    .offset(y = -clipShift - totalH * 0.015f),
+                contentAlignment = Alignment.TopCenter,
             ) {
                 Text(
                     text = topDigits,
-                    style = digitStyle.copy(fontSize = 186.sp, lineHeight = 186.sp, letterSpacing = (-8).sp),
+                    style = digitStyle,
                     maxLines = 1,
                     softWrap = false,
+                    modifier = Modifier.graphicsLayer { scaleX = 1.16f },
                 )
             }
+        }
 
-            // Tile 3: Three thin horizontal high-contrast B&W film strips of Album Cover 2
+        // Tile 2: Three thin offset high-contrast B&W film strips of User Album Cover 2 [s2 .. s3]
+        IntroAccordionBand(rawTop = s2, rawBot = s3, totalH = totalH) { clipShift ->
+            val rawBandH = (totalH * (s3 - s2)).coerceAtLeast(1.dp)
+            val tailWeight = 1f + 1.8f * (1f - easeOutQuint(window(clock.value, 760L, 340L)))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.78f)
-                    .clipToBounds(),
+                    .height(rawBandH)
+                    .offset(y = -clipShift),
             ) {
-                val stripOffsets = floatArrayOf(-22f, 20f, -12f)
+                val stripOffsets = floatArrayOf(-28f, 24f, -12f)
                 repeat(3) { stripIdx ->
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .weight(1f)
+                            .weight(if (stripIdx == 2) tailWeight else 1f)
                             .clipToBounds(),
                     ) {
                         art.getOrNull(1)?.let { url ->
@@ -787,53 +776,163 @@ private fun ReplayIntroCurtain(year: ReplayYear) {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        val drift = (clock.value / INTRO_STACK_MS.toFloat()).coerceIn(0f, 1f)
-                                        val dir = if (stripIdx % 2 == 0) 1f else -1f
-                                        translationX = stripOffsets[stripIdx].dp.toPx() + 10.dp.toPx() * dir * drift
-                                        scaleX = 1.26f
-                                        scaleY = 1.26f
+                                        translationX = stripOffsets[stripIdx].dp.toPx()
+                                        scaleX = 1.32f
+                                        scaleY = 1.32f
                                     },
                             )
                         }
                     }
                 }
             }
+        }
 
-            // Tile 4: Giant full-width bold white "26" flush against adjacent seams
+        // Tile 3: Giant full-width "26" [s3 .. s4], top-pinned & cleanly wiped from below by Cover 3
+        IntroAccordionBand(rawTop = s3, rawBot = s4, totalH = totalH) { clipShift ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.98f)
-                    .clipToBounds(),
-                contentAlignment = Alignment.Center,
+                    .offset(y = -clipShift - totalH * 0.015f),
+                contentAlignment = Alignment.TopCenter,
             ) {
                 Text(
                     text = bottomDigits,
-                    style = digitStyle.copy(fontSize = 186.sp, lineHeight = 186.sp, letterSpacing = (-8).sp),
+                    style = digitStyle,
                     maxLines = 1,
                     softWrap = false,
+                    modifier = Modifier.graphicsLayer { scaleX = 1.16f },
                 )
             }
+        }
 
-            // Tile 5: Album Cover 3 (large portrait crop filling the bottom of the column)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1.95f)
-                    .clipToBounds(),
-            ) {
-                art.getOrNull(2)?.let { url ->
-                    AsyncImage(
-                        model = url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+        // Tile 4: User Album Cover 3 [s4 .. s5] (surges upward to accordion-wipe the stack out the top)
+        IntroAccordionBand(rawTop = s4, rawBot = s5, totalH = totalH) { clipShift ->
+            art.getOrNull(2)?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(totalH * 0.68f)
+                        .offset(y = -clipShift),
+                )
             }
         }
     }
 }
+
+@Composable
+private fun IntroAccordionBand(
+    rawTop: Float,
+    rawBot: Float,
+    totalH: Dp,
+    content: @Composable (clipShift: Dp) -> Unit,
+) {
+    if (rawBot <= rawTop + 0.002f) return
+    val visTop = rawTop.coerceAtLeast(0f)
+    val visBot = rawBot.coerceAtMost(1f)
+    if (visBot <= visTop + 0.002f) return
+    val clipShift = totalH * (visTop - rawTop)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = totalH * visTop)
+            .height(totalH * (visBot - visTop))
+            .clipToBounds(),
+    ) {
+        content(clipShift)
+    }
+}
+
+private data class SeamKey(val t: Float, val v: Float, val mode: Int)
+
+private const val SEAM_LIN = 0
+private const val SEAM_OUT_QUINT = 1
+private const val SEAM_INOUT = 2
+private const val SEAM_IN = 3
+
+private fun evalSeam(t: Float, keys: Array<SeamKey>): Float {
+    if (t <= keys.first().t) return keys.first().v
+    if (t >= keys.last().t) return keys.last().v
+    for (i in 0 until keys.lastIndex) {
+        val a = keys[i]
+        val b = keys[i + 1]
+        if (t in a.t..b.t) {
+            val u = ((t - a.t) / (b.t - a.t).coerceAtLeast(1e-5f)).coerceIn(0f, 1f)
+            val e = when (a.mode) {
+                SEAM_OUT_QUINT -> easeOutQuint(u)
+                SEAM_INOUT -> easeInOutCubic(u)
+                SEAM_IN -> u * u * u
+                else -> u
+            }
+            return a.v + (b.v - a.v) * e
+        }
+    }
+    return keys.last().v
+}
+
+private val INTRO_SEAM_0 = arrayOf(
+    SeamKey(0.00f, 1.00f, SEAM_LIN),
+    SeamKey(0.11f, 1.00f, SEAM_INOUT),
+    SeamKey(0.35f, 0.45f, SEAM_OUT_QUINT),
+    SeamKey(0.95f, 0.00f, SEAM_LIN),
+    SeamKey(2.42f, -0.04f, SEAM_IN),
+    SeamKey(2.85f, -0.24f, SEAM_LIN),
+    SeamKey(3.10f, -0.45f, SEAM_LIN),
+)
+private val INTRO_SEAM_1 = arrayOf(
+    SeamKey(0.00f, 1.00f, SEAM_LIN),
+    SeamKey(0.28f, 1.00f, SEAM_INOUT),
+    SeamKey(0.50f, 0.56f, SEAM_OUT_QUINT),
+    SeamKey(0.95f, 0.16f, SEAM_OUT_QUINT),
+    SeamKey(1.45f, 0.07f, SEAM_LIN),
+    SeamKey(2.42f, 0.04f, SEAM_IN),
+    SeamKey(2.68f, 0.01f, SEAM_IN),
+    SeamKey(2.84f, -0.18f, SEAM_LIN),
+    SeamKey(3.10f, -0.40f, SEAM_LIN),
+)
+private val INTRO_SEAM_2 = arrayOf(
+    SeamKey(0.00f, 1.00f, SEAM_LIN),
+    SeamKey(0.56f, 1.00f, SEAM_INOUT),
+    SeamKey(0.75f, 0.59f, SEAM_OUT_QUINT),
+    SeamKey(1.05f, 0.35f, SEAM_OUT_QUINT),
+    SeamKey(1.45f, 0.25f, SEAM_LIN),
+    SeamKey(2.42f, 0.21f, SEAM_IN),
+    SeamKey(2.68f, 0.18f, SEAM_IN),
+    SeamKey(2.84f, 0.00f, SEAM_IN),
+    SeamKey(3.05f, -0.28f, SEAM_LIN),
+)
+private val INTRO_SEAM_3 = arrayOf(
+    SeamKey(0.00f, 1.00f, SEAM_LIN),
+    SeamKey(0.76f, 1.00f, SEAM_INOUT),
+    SeamKey(0.95f, 0.63f, SEAM_OUT_QUINT),
+    SeamKey(1.30f, 0.45f, SEAM_OUT_QUINT),
+    SeamKey(1.50f, 0.41f, SEAM_LIN),
+    SeamKey(2.42f, 0.36f, SEAM_IN),
+    SeamKey(2.68f, 0.32f, SEAM_IN),
+    SeamKey(2.85f, 0.12f, SEAM_IN),
+    SeamKey(2.96f, -0.02f, SEAM_LIN),
+    SeamKey(3.10f, -0.22f, SEAM_LIN),
+)
+private val INTRO_SEAM_4 = arrayOf(
+    SeamKey(0.00f, 1.00f, SEAM_LIN),
+    SeamKey(0.97f, 1.00f, SEAM_INOUT),
+    SeamKey(1.22f, 0.73f, SEAM_OUT_QUINT),
+    SeamKey(1.50f, 0.61f, SEAM_LIN),
+    SeamKey(2.42f, 0.54f, SEAM_IN),
+    SeamKey(2.68f, 0.45f, SEAM_IN),
+    SeamKey(2.85f, 0.22f, SEAM_IN),
+    SeamKey(2.98f, -0.02f, SEAM_LIN),
+    SeamKey(3.10f, -0.20f, SEAM_LIN),
+)
+private val INTRO_SEAM_5 = arrayOf(
+    SeamKey(0.00f, 1.00f, SEAM_LIN),
+    SeamKey(2.71f, 1.00f, SEAM_IN),
+    SeamKey(2.86f, 0.78f, SEAM_IN),
+    SeamKey(3.05f, 0.00f, SEAM_LIN),
+    SeamKey(3.10f, 0.00f, SEAM_LIN),
+)
 
 /**
  * Top story chrome: soft legibility scrim, cleanly inset segmented progress bar,
@@ -1186,14 +1285,14 @@ private fun writeMuted(context: Context, muted: Boolean) {
 /** How long a card holds before moving on. About the length of a chorus. */
 private const val PAGE_MS = 15_000f
 
-/** Duration of the vertical-stack intro choreography before transitioning into the opener. */
-private const val INTRO_STACK_MS = 2_650L
+/** Duration of the 6-seam accordion-stack intro choreography before transitioning into the opener. */
+private const val INTRO_STACK_MS = 3_080L
 
-/** The intro stack plays through its full vertical sweep while the opening clip primes… */
-private const val BUILD_MIN_MS = 2_550L
+/** The intro stack plays through its full 3.05s accordion wipe-up while the opening clip primes… */
+private const val BUILD_MIN_MS = 3_050L
 
 /** …and never holds longer than this before transitioning cleanly to the opener. */
-private const val BUILD_MAX_MS = 2_800L
+private const val BUILD_MAX_MS = 3_250L
 
 private const val LOOKUPS_AT_ONCE = 3
 private const val PRIME_AFTER_MS = 650L

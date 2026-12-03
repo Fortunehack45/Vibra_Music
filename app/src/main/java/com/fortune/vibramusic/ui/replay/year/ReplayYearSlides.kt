@@ -1,6 +1,7 @@
 package com.fortune.vibramusic.ui.replay.year
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -31,9 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -45,8 +47,10 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -90,9 +94,20 @@ import kotlin.math.sin
  * and the detail after it.
  */
 @Composable
-fun YearSlideContent(slide: YearSlide, year: ReplayYear, palette: MeshPalette) {
+fun YearSlideContent(
+    slide: YearSlide,
+    year: ReplayYear,
+    palette: MeshPalette,
+    onReplayAgain: () -> Unit = {},
+    onDone: () -> Unit = {},
+) {
     val accent = remember(palette) { accentOf(palette) }
     val confetti = remember(palette) { confettiOf(palette) }
+    val stripFadeColor = remember(palette) {
+        val c2 = palette.colors.getOrElse(2) { palette.colors.firstOrNull() ?: Color(0xFF18181B) }
+        val c3 = palette.colors.getOrElse(3) { c2 }
+        lerp(lerp(c2, c3, 0.5f), Color.Black, 0.14f)
+    }
     Box(Modifier.fillMaxSize()) {
         // Full-bleed edge-to-edge atmospheric artwork layer covering 100% of the sheet
         // (under top chrome and bottom Liquid Glass pills) so every card feels full-screen.
@@ -105,7 +120,7 @@ fun YearSlideContent(slide: YearSlide, year: ReplayYear, palette: MeshPalette) {
                 .padding(top = CHROME_HEIGHT + 6.dp, bottom = 78.dp),
         ) {
             when (slide) {
-                YearSlide.OPENER -> Opener(year, accent, confetti)
+                YearSlide.OPENER -> Opener(year, stripFadeColor)
                 YearSlide.MINUTES -> Minutes(year, accent, confetti)
                 YearSlide.BUSIEST_DAY -> BusiestDay(year, accent)
                 YearSlide.CLOCK -> Clock(year, accent)
@@ -132,7 +147,8 @@ fun YearSlideContent(slide: YearSlide, year: ReplayYear, palette: MeshPalette) {
                 )
                 YearSlide.MONTHS -> Months(year, accent)
                 YearSlide.DISCOVERY -> Discovery(year, accent)
-                YearSlide.SUMMARY -> Summary(year, accent)
+                YearSlide.SUMMARY -> Summary(year, stripFadeColor)
+                YearSlide.OUTRO -> Outro(year, onReplayAgain, onDone)
             }
         }
     }
@@ -147,7 +163,7 @@ fun YearSlideContent(slide: YearSlide, year: ReplayYear, palette: MeshPalette) {
  */
 @Composable
 private fun SlideFullBleedAtmosphere(slide: YearSlide, year: ReplayYear) {
-    if (slide == YearSlide.OPENER || slide == YearSlide.MINUTES || slide == YearSlide.DISCOVERY || slide == YearSlide.SUMMARY) return
+    if (slide == YearSlide.OPENER || slide == YearSlide.MINUTES || slide == YearSlide.DISCOVERY || slide == YearSlide.SUMMARY || slide == YearSlide.OUTRO) return
     val clock = LocalSlideClock.current
     val summary = year.data.summary
     val artUrl = remember(slide, year) {
@@ -227,11 +243,12 @@ private fun SetupLine(text: String, start: Long = 120) {
 /**
  * Stacked full-bleed edge-to-edge horizontal cinema strips that glide gently in
  * alternating horizontal parallax and dissolve softly at the bottom edge into
- * the color-matched editorial canvas beneath them.
+ * the color-matched editorial canvas beneath them (zero offscreen FBO overhead).
  */
 @Composable
 private fun FullBleedCinemaStrips(
     artUrls: List<String>,
+    fadeIntoColor: Color,
     overlayYearText: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -256,20 +273,6 @@ private fun FullBleedCinemaStrips(
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.place(-sideBleed, -topBleed)
                 }
-            }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                // Soft bottom feather dissolves the lowest cinema strip seamlessly into the mesh backdrop
-                drawRect(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black,
-                        0.72f to Color.Black,
-                        0.92f to Color.Black.copy(alpha = 0.35f),
-                        1.0f to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
             },
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -289,11 +292,11 @@ private fun FullBleedCinemaStrips(
                             .fillMaxSize()
                             .graphicsLayer {
                                 val t = clock.elapsed()
-                                val enterP = easeOutExpo(window(t, idx * 110L, 680L))
+                                val enterP = easeOutExpo(window(t, idx * 95L, 640L))
                                 alpha = enterP
                                 val drift = if (clock.reduceMotion || clock.isStill) 0f else (t / 15_000f).coerceIn(0f, 1f)
                                 val dir = if (idx % 2 == 0) 1f else -1f
-                                val panPx = 20.dp.toPx() * dir * (drift - 0.35f) + 28.dp.toPx() * dir * (1f - enterP)
+                                val panPx = 18.dp.toPx() * dir * (drift - 0.35f) + 24.dp.toPx() * dir * (1f - enterP)
                                 translationX = panPx
                                 val s = 1.12f + 0.04f * drift
                                 scaleX = s
@@ -326,10 +329,10 @@ private fun FullBleedCinemaStrips(
                                 verticalArrangement = Arrangement.spacedBy((-14).dp),
                                 modifier = Modifier.graphicsLayer {
                                     val t = clock.elapsed()
-                                    val p = easeOutExpo(window(t, 240L, 640L))
+                                    val p = easeOutExpo(window(t, 220L, 620L))
                                     alpha = p
                                     val drift = if (clock.reduceMotion || clock.isStill) 0f else (t / 15_000f).coerceIn(0f, 1f)
-                                    translationX = -18.dp.toPx() * drift + 22.dp.toPx() * (1f - p)
+                                    translationX = -16.dp.toPx() * drift + 20.dp.toPx() * (1f - p)
                                 },
                             ) {
                                 repeat(3) { rowIdx ->
@@ -350,13 +353,26 @@ private fun FullBleedCinemaStrips(
                 }
             }
         }
+        // Soft GPU-native bottom feather dissolving the lowest cinema strip seamlessly into the mesh backdrop
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.66f to Color.Transparent,
+                        0.88f to fadeIntoColor.copy(alpha = 0.72f),
+                        1.0f to fadeIntoColor,
+                    ),
+                ),
+        )
     }
 }
 
 // ── Cards ───────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ColumnScope.Opener(year: ReplayYear, accent: Color, confetti: List<Color>) {
+private fun ColumnScope.Opener(year: ReplayYear, stripFadeColor: Color) {
     val clock = LocalSlideClock.current
     val summary = year.data.summary
     val shortYear = (year.year % 100).toString().padStart(2, '0')
@@ -371,6 +387,7 @@ private fun ColumnScope.Opener(year: ReplayYear, accent: Color, confetti: List<C
     // Top 56%: 3 stacked full-bleed horizontal cinema strips dissolving softly into lower canvas
     FullBleedCinemaStrips(
         artUrls = stripArt,
+        fadeIntoColor = stripFadeColor,
         modifier = Modifier.weight(1.22f),
     )
 
@@ -1270,7 +1287,7 @@ private fun ColumnScope.Discovery(year: ReplayYear, accent: Color) {
 }
 
 @Composable
-private fun ColumnScope.Summary(year: ReplayYear, accent: Color) {
+private fun ColumnScope.Summary(year: ReplayYear, stripFadeColor: Color) {
     val clock = LocalSlideClock.current
     val summary = year.data.summary
     val topArtist = summary.artists.firstOrNull()
@@ -1289,6 +1306,7 @@ private fun ColumnScope.Summary(year: ReplayYear, accent: Color) {
     // Top 48%: 3 stacked full-bleed cinema strips with giant kinetic "2026 / 2026 / 2026" middle band
     FullBleedCinemaStrips(
         artUrls = stripArt,
+        fadeIntoColor = stripFadeColor,
         overlayYearText = year.year.toString(),
         modifier = Modifier.weight(1.05f),
     )
@@ -1387,6 +1405,300 @@ private fun SummaryHeroRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Closing editorial card: gently drifting artwork memories around a radiant
+ * sunburst glow, centered Vibra Music emblem, smooth odometer year-roll from
+ * the current year into next year ("See you in 2027"), and clean Watch Again /
+ * Done controls.
+ */
+@Composable
+private fun ColumnScope.Outro(
+    year: ReplayYear,
+    onReplayAgain: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val clock = LocalSlideClock.current
+    val summary = year.data.summary
+    val memories = remember(summary) {
+        (summary.artists.mapNotNull { it.artworkUrl } +
+            summary.albums.mapNotNull { it.artworkUrl } +
+            summary.songs.mapNotNull { it.song.thumbnailUrl })
+            .distinct()
+            .take(4)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Subtle floating memory thumbnails drifting gently around the periphery
+        if (memories.isNotEmpty()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val spots = listOf(
+                    Triple(0.06f, 0.08f, 64.dp),
+                    Triple(0.76f, 0.05f, 58.dp),
+                    Triple(0.04f, 0.68f, 54.dp),
+                    Triple(0.78f, 0.64f, 68.dp),
+                )
+                memories.forEachIndexed { idx, url ->
+                    val (fx, fy, sz) = spots[idx % spots.size]
+                    val circular = idx % 2 == 0
+                    Cover(
+                        url = url,
+                        fallbackText = "",
+                        size = sz,
+                        shape = if (circular) CircleShape else RoundedCornerShape(14.dp),
+                        px = ROW_ART_PX,
+                        elevated = true,
+                        modifier = Modifier
+                            .offset(x = maxWidth * fx, y = maxHeight * fy)
+                            .ambientFloat(
+                                clock = clock,
+                                start = 200L + idx * 120L,
+                                amplitudeX = 6.dp,
+                                amplitudeY = 8.dp,
+                                periodMs = 6_200f + idx * 700f,
+                                phaseOffset = idx * 1.6f,
+                            )
+                            .graphicsLayer {
+                                val p = easeOutExpo(window(clock.elapsed(), 180L + idx * 110L, 760L))
+                                alpha = p * 0.42f
+                                val s = 0.84f + 0.16f * p
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
+                }
+            }
+        }
+
+        // Centered editorial finale typography + Watch Again / Done actions
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(72.dp)
+                    .drawBehind {
+                        val p = easeOutCubic(window(clock.elapsed(), 100L, 800L))
+                        if (p > 0f) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to Color.White.copy(alpha = 0.28f * p),
+                                    0.6f to Color.White.copy(alpha = 0.08f * p),
+                                    1f to Color.Transparent,
+                                ),
+                                radius = size.minDimension * 0.95f,
+                            )
+                        }
+                    },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_logo),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .breathe(clock, 1_100L, amount = 0.025f, periodMs = 3_600f)
+                        .editorialFocusEnter(clock, start = 120L, duration = 640L, fromScale = 0.84f, haptic = null),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = "That\u2019s a wrap on ${year.year}.",
+                style = TextStyle(
+                    fontSize = 19.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.W600,
+                    letterSpacing = (-0.2).sp,
+                ),
+                color = Color.White.copy(alpha = 0.82f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.editorialEnter(clock, start = 280L, duration = 560L, fromY = 16.dp, haptic = null),
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = "See you in",
+                style = huge(40.sp).copy(
+                    lineHeight = 44.sp,
+                    letterSpacing = (-1.2).sp,
+                    fontWeight = FontWeight.W800,
+                ),
+                color = Color.White.copy(alpha = 0.84f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.editorialEnter(clock, start = 460L, duration = 620L, fromY = 18.dp, haptic = null),
+            )
+
+            Spacer(Modifier.height(2.dp))
+
+            YearRollDigits(
+                fromYear = year.year,
+                toYear = year.year + 1,
+                enterStart = 580L,
+                rollStart = 1_050L,
+                rollDuration = 880L,
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = "Keep listening on Vibra Music.",
+                style = TextStyle(
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.W500,
+                    letterSpacing = (-0.1).sp,
+                ),
+                color = Color.White.copy(alpha = 0.78f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.editorialEnter(clock, start = 1_650L, duration = 580L, fromY = 12.dp, haptic = null),
+            )
+
+            if (!clock.isStill) {
+                Spacer(Modifier.height(34.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .editorialEnter(clock, start = 1_900L, duration = 600L, fromY = 16.dp, fromScale = 0.94f, haptic = null)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable(onClick = onReplayAgain)
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Replay,
+                        contentDescription = null,
+                        tint = Color(0xFF141418),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Watch Again",
+                        style = TextStyle(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.W700,
+                            letterSpacing = (-0.2).sp,
+                        ),
+                        color = Color(0xFF141418),
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = "Done",
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.W600,
+                        letterSpacing = (-0.1).sp,
+                    ),
+                    color = Color.White.copy(alpha = 0.84f),
+                    modifier = Modifier
+                        .editorialEnter(clock, start = 2_060L, duration = 560L, fromY = 12.dp, haptic = null)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDone)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Smooth vertical odometer roll from [fromYear] to [toYear] (e.g. `2026` -> `2027`):
+ * leading unchanged digits stay rock-steady while only the changing digit(s) glide
+ * cleanly upward inside a clipped slot with quintic deceleration.
+ */
+@Composable
+private fun YearRollDigits(
+    fromYear: Int,
+    toYear: Int,
+    enterStart: Long,
+    rollStart: Long,
+    rollDuration: Long,
+) {
+    val clock = LocalSlideClock.current
+    val fromStr = fromYear.toString()
+    val toStr = toYear.toString()
+    val digitStyle = huge(78.sp).copy(
+        fontFamily = YearDigits,
+        lineHeight = 82.sp,
+        letterSpacing = (-2.6).sp,
+        shadow = Shadow(Color.Black.copy(alpha = 0.16f), Offset(0f, 4f), blurRadius = 16f),
+    )
+
+    clock.beat(rollStart + rollDuration * 55 / 100, Haptic.Tap)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .breathe(clock, rollStart + rollDuration + 180L, amount = 0.015f, periodMs = 4_000f)
+            .editorialEnter(clock, start = enterStart, duration = 640L, fromY = 20.dp, fromScale = 0.94f, haptic = null),
+    ) {
+        val len = maxOf(fromStr.length, toStr.length)
+        for (i in 0 until len) {
+            val oldChar = fromStr.getOrNull(i)?.toString() ?: ""
+            val newChar = toStr.getOrNull(i)?.toString() ?: ""
+            if (oldChar == newChar || clock.reduceMotion || clock.isStill) {
+                Text(
+                    text = newChar,
+                    style = digitStyle,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            } else {
+                val stagger = (len - 1 - i) * 70L
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.clipToBounds(),
+                ) {
+                    // Invisible measurer keeps width rock-steady during the roll
+                    Text(
+                        text = newChar,
+                        style = digitStyle,
+                        color = Color.Transparent,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = oldChar,
+                        style = digitStyle,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.graphicsLayer {
+                            val p = easeOutQuint(window(clock.elapsed(), rollStart + stagger, rollDuration))
+                            translationY = -size.height * p
+                            alpha = (1f - p * 1.35f).coerceIn(0f, 1f)
+                        },
+                    )
+                    Text(
+                        text = newChar,
+                        style = digitStyle,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.graphicsLayer {
+                            val p = easeOutQuint(window(clock.elapsed(), rollStart + stagger, rollDuration))
+                            translationY = size.height * (1f - p)
+                            alpha = (p * 1.5f).coerceIn(0f, 1f)
+                        },
+                    )
+                }
             }
         }
     }

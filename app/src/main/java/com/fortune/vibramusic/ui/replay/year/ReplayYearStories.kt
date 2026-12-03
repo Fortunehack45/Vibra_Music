@@ -8,7 +8,6 @@ import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -27,8 +26,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -73,6 +74,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.graphics.ColorUtils
@@ -90,7 +92,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -108,18 +112,22 @@ import com.fortune.vibramusic.ui.components.backdrop.highlight.Highlight
 import com.fortune.vibramusic.ui.components.backdrop.shadow.Shadow as BackdropShadow
 import com.fortune.vibramusic.ui.components.isGlassSupported
 import com.fortune.vibramusic.ui.components.liquidGlassButton
-import com.fortune.vibramusic.ui.player.MeshGradientBackground
+import com.fortune.vibramusic.ui.player.MeshPalette
 import com.fortune.vibramusic.ui.player.rememberArtworkColors
 import com.fortune.vibramusic.ui.replay.BACK_ZONE
 import com.fortune.vibramusic.ui.replay.Segment
 import com.fortune.vibramusic.ui.replay.StoryFrame
 import com.fortune.vibramusic.ui.replay.rotated
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * The Replay year story: the year told as a run of loud, animated cards, each
@@ -170,23 +178,38 @@ fun ReplayYearStories(
     LaunchedEffect(muted) { player.muted = muted }
     val starts = remember { mutableStateMapOf<String, BestPartStart>() }
 
-    // Every card's best part is looked up at once, three at a time and in the
-    // order the cards are told, so the first ones are ready first. The story
-    // waits for the opening card's (or [BUILD_MAX_MS], whichever is sooner)
-    // behind a short "building" screen; the rest arrive while it plays.
+    // Pre-warm slide artwork into Coil's memory cache and look up each card's
+    // best chorus timestamp after a tiny launch cushion so the modal sheet's
+    // slide-up animation runs on an idle main thread at locked 60/120fps.
     LaunchedEffect(year) {
+        val began = System.currentTimeMillis()
+        val appContext = context.applicationContext
+        val imageLoader = SingletonImageLoader.get(appContext)
+        val summary = year.data.summary
+        val artUrls = (
+            summary.artists.take(5).mapNotNull { it.artworkUrl } +
+                summary.albums.take(6).mapNotNull { it.artworkUrl } +
+                summary.songs.take(10).mapNotNull { it.song.thumbnailUrl } +
+                year.data.monthTops.take(6).mapNotNull { it.song.song.thumbnailUrl }
+            ).distinct()
+        artUrls.forEach { url ->
+            imageLoader.enqueue(ImageRequest.Builder(appContext).data(url).build())
+        }
+
+        // Let the sheet's opening rise settle before starting network/audio work
+        delay(220L)
+
         val songs = slides.mapNotNull { year.clips[it] }.distinctBy { it.videoId }
         val gate = Semaphore(LOOKUPS_AT_ONCE)
         songs.forEach { song ->
             BestParts.known(song.videoId)?.let { starts[song.videoId] = it }
             launch {
                 if (song.videoId in starts) return@launch
-                gate.withPermit { starts[song.videoId] = BestParts.startFor(context.applicationContext, song) }
+                gate.withPermit { starts[song.videoId] = BestParts.startFor(appContext, song) }
             }
         }
         val first = year.clips[slides.first()]
-        val began = System.currentTimeMillis()
-        withTimeoutOrNull(BUILD_MAX_MS) {
+        withTimeoutOrNull((BUILD_MAX_MS - 220L).coerceAtLeast(300L)) {
             while (first != null && first.videoId !in starts) delay(50)
         }
         clipOf(player, first, starts, slides.first())?.let(player::prime)
@@ -263,22 +286,21 @@ fun ReplayYearStories(
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     Box(Modifier.fillMaxSize()) {
-        // Radiant Replay mesh reaching all the way behind the system status bar (y = 0)
-        // so the top space above the rounded modal sheet glows seamlessly in Replay colours
-        // with zero black bar or rough cutout edge.
+        // Lightweight zero-blur Replay mesh glow reaching all the way behind the system
+        // status bar (y = 0) so the top peek glows smoothly with zero GPU blur overhead.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(148.dp)
                 .graphicsLayer {
                     val pull = (dragOffsetY.value / (dismissThresholdPx * 2f)).coerceIn(0f, 1f)
-                    alpha = 0.92f + 0.08f * pull
+                    alpha = 0.94f + 0.06f * pull
                 },
         ) {
-            MeshGradientBackground(
+            ReplayLiquidMesh(
                 palette = peekPalette,
-                trackKey = "replay-status-glow-${year.year}",
-                animated = !reduceMotion,
+                animated = false,
+                paused = true,
             )
             Box(
                 Modifier
@@ -393,7 +415,7 @@ fun ReplayYearStories(
                     .fillMaxSize()
                     .then(if (liveGlass) Modifier.layerBackdrop(storyBackdrop) else Modifier),
             ) {
-                YearBackdrop(slide, palette, animated = !reduceMotion)
+                YearBackdrop(slide, palette, animated = !reduceMotion, paused = held || paused || hidden)
 
                 Crossfade(
                     targetState = ready,
@@ -418,7 +440,13 @@ fun ReplayYearStories(
                                 else SlideClock({ Float.MAX_VALUE / 4f }, reduceMotion, isStill = true)
                             }
                             androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
-                                YearSlideContent(shownSlide, year, shownPalette)
+                                YearSlideContent(
+                                    slide = shownSlide,
+                                    year = year,
+                                    palette = shownPalette,
+                                    onReplayAgain = { goTo(0) },
+                                    onDone = onClose,
+                                )
                             }
                         }
                     }
@@ -535,7 +563,8 @@ private fun ReplayGlassCircleButton(
             onDrawSurface = {
                 drawRect(color = Color.White.copy(alpha = 0.14f), size = this.size)
             },
-            backdropScale = if (glassPerformance) 0.5f else 1f,
+            // Quarter-res backdrop for blurred glass cuts GPU fill-rate 16x with identical visual softness
+            backdropScale = 0.25f,
         )
     } else {
         Modifier
@@ -561,27 +590,27 @@ private fun ReplayGlassCircleButton(
 }
 
 /**
- * Silky fluid horizontal parallax transitions using an iOS-matched quintic
- * ease-out curve (`0.22, 1, 0.36, 1`) so every card glides smoothly in and out.
+ * Silky fluid editorial transitions using a smooth quintic ease-out curve
+ * (`0.22, 1, 0.36, 1`) so every card dissolves and glides effortlessly.
  */
 private val FluidEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 private fun transitionInto(slide: YearSlide, forward: Boolean, reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) return fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-    val enterMs = 640
-    val exitMs = 480
+    val enterMs = 520
+    val exitMs = 360
     return when (slide) {
-        YearSlide.OPENER, YearSlide.SUMMARY ->
-            (scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = if (forward) 0.96f else 1.04f) +
+        YearSlide.OPENER, YearSlide.SUMMARY, YearSlide.OUTRO ->
+            (scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = if (forward) 0.965f else 1.03f) +
                 fadeIn(tween(enterMs, easing = FluidEaseOut))) togetherWith
-                (scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = if (forward) 1.03f else 0.97f) +
+                (scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = if (forward) 1.025f else 0.975f) +
                     fadeOut(tween(exitMs, easing = FluidEaseOut)))
         else ->
-            (slideInHorizontally(tween(enterMs, easing = FluidEaseOut)) { if (forward) (it * 0.16f).toInt() else -(it * 0.16f).toInt() } +
-                scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = 0.975f) +
-                fadeIn(tween(enterMs - 140, easing = FluidEaseOut))) togetherWith
-                (slideOutHorizontally(tween(exitMs, easing = FluidEaseOut)) { if (forward) -(it * 0.20f).toInt() else (it * 0.20f).toInt() } +
-                    scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = 0.975f) +
+            (slideInHorizontally(tween(enterMs, easing = FluidEaseOut)) { if (forward) (it * 0.08f).toInt() else -(it * 0.08f).toInt() } +
+                scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = 0.98f) +
+                fadeIn(tween(enterMs - 100, easing = FluidEaseOut))) togetherWith
+                (slideOutHorizontally(tween(exitMs, easing = FluidEaseOut)) { if (forward) -(it * 0.10f).toInt() else (it * 0.10f).toInt() } +
+                    scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = 0.985f) +
                     fadeOut(tween(exitMs, easing = FluidEaseOut)))
     }
 }
@@ -792,24 +821,131 @@ private fun YearChrome(
     }
 }
 
+/**
+ * Zero-blur, draw-phase liquid mesh backdrop: smoothly crossfades between palettes
+ * inside a single `drawBehind` pass with zero recompositions per frame and zero
+ * expensive full-screen `Modifier.blur(64.dp)` RenderEffect passes, locking Replay
+ * animations at 60/120fps across all devices.
+ */
+@Composable
+private fun ReplayLiquidMesh(
+    palette: MeshPalette,
+    animated: Boolean = true,
+    paused: Boolean = false,
+) {
+    var fromPalette by remember { mutableStateOf(palette) }
+    var toPalette by remember { mutableStateOf(palette) }
+    val blend = remember { Animatable(1f) }
+    val orbit = remember { Animatable(0f) }
+
+    LaunchedEffect(palette, animated) {
+        if (palette == toPalette) return@LaunchedEffect
+        val frac = blend.value.coerceIn(0f, 1f)
+        val currentColors = List(4) { i ->
+            val a = fromPalette.colors.getOrElse(i) { fromPalette.colors.firstOrNull() ?: Color(0xFF18181B) }
+            val b = toPalette.colors.getOrElse(i) { toPalette.colors.firstOrNull() ?: a }
+            lerp(a, b, frac)
+        }
+        fromPalette = MeshPalette(currentColors)
+        toPalette = palette
+        if (!animated) {
+            blend.snapTo(1f)
+        } else {
+            blend.snapTo(0f)
+            blend.animateTo(1f, tween(760, easing = FluidEaseOut))
+        }
+    }
+
+    LaunchedEffect(animated, paused) {
+        if (!animated || paused) return@LaunchedEffect
+        while (isActive) {
+            orbit.animateTo(
+                targetValue = orbit.value + (2.0 * PI).toFloat(),
+                animationSpec = tween(26_000, easing = LinearEasing),
+            )
+        }
+    }
+
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .drawBehind {
+                val t = blend.value.coerceIn(0f, 1f)
+                val c0 = lerp(
+                    fromPalette.colors.getOrElse(0) { Color(0xFF18181B) },
+                    toPalette.colors.getOrElse(0) { Color(0xFF18181B) },
+                    t,
+                )
+                val c1 = lerp(
+                    fromPalette.colors.getOrElse(1) { c0 },
+                    toPalette.colors.getOrElse(1) { c0 },
+                    t,
+                )
+                val c2 = lerp(
+                    fromPalette.colors.getOrElse(2) { c0 },
+                    toPalette.colors.getOrElse(2) { c0 },
+                    t,
+                )
+                val c3 = lerp(
+                    fromPalette.colors.getOrElse(3) { c1 },
+                    toPalette.colors.getOrElse(3) { c1 },
+                    t,
+                )
+
+                // Deep smooth base wash
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to lerp(c0, Color.Black, 0.22f),
+                        0.5f to lerp(c1, Color.Black, 0.18f),
+                        1f to lerp(c2, Color.Black, 0.28f),
+                    ),
+                )
+
+                val phase = orbit.value
+                val radius = size.maxDimension * 0.78f
+
+                for (i in 0 until 4) {
+                    val color = when (i) {
+                        0 -> c0
+                        1 -> c1
+                        2 -> c2
+                        else -> c3
+                    }
+                    val cx = (MESH_ANCHOR_X[i] + 0.14f * cos(phase * MESH_SPEED[i] + i * 1.7f)) * size.width
+                    val cy = (MESH_ANCHOR_Y[i] + 0.14f * sin(phase * MESH_SPEED[i] * 0.9f + i * 2.2f)) * size.height
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.00f to color.copy(alpha = 0.86f),
+                            0.30f to color.copy(alpha = 0.58f),
+                            0.62f to color.copy(alpha = 0.20f),
+                            0.86f to color.copy(alpha = 0.04f),
+                            1.00f to Color.Transparent,
+                            center = Offset(cx, cy),
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = Offset(cx, cy),
+                    )
+                }
+            },
+    )
+}
+
+private val MESH_ANCHOR_X = floatArrayOf(0.18f, 0.84f, 0.78f, 0.22f)
+private val MESH_ANCHOR_Y = floatArrayOf(0.22f, 0.24f, 0.80f, 0.78f)
+private val MESH_SPEED = floatArrayOf(1.0f, -0.75f, 0.85f, -1.1f)
+
 /** Morphing mesh backdrop with continuous liquid color interpolation and tailored scrims. */
 @Composable
 private fun YearBackdrop(
     slide: YearSlide,
-    palette: com.fortune.vibramusic.ui.player.MeshPalette,
+    palette: MeshPalette,
     animated: Boolean = true,
+    paused: Boolean = false,
 ) {
     val moodySpotlight = slide == YearSlide.ARTIST_REVEAL || slide == YearSlide.SONG_REVEAL
-    val smoothPalette = if (animated) {
-        val c0 by animateColorAsState(palette.colors.getOrElse(0) { Color(0xFF18181B) }, tween(780, easing = FluidEaseOut), label = "m0")
-        val c1 by animateColorAsState(palette.colors.getOrElse(1) { c0 }, tween(780, easing = FluidEaseOut), label = "m1")
-        val c2 by animateColorAsState(palette.colors.getOrElse(2) { c0 }, tween(780, easing = FluidEaseOut), label = "m2")
-        val c3 by animateColorAsState(palette.colors.getOrElse(3) { c1 }, tween(780, easing = FluidEaseOut), label = "m3")
-        com.fortune.vibramusic.ui.player.MeshPalette(listOf(c0, c1, c2, c3))
-    } else {
-        palette
-    }
-    MeshGradientBackground(palette = smoothPalette, trackKey = "replay-year-continuous", animated = animated)
+    ReplayLiquidMesh(palette = palette, animated = animated, paused = paused)
     Box(
         Modifier
             .fillMaxSize()
@@ -823,30 +959,41 @@ private fun YearBackdrop(
                     )
                 } else {
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.18f),
-                        0.30f to Color.Black.copy(alpha = 0.03f),
-                        0.76f to Color.Black.copy(alpha = 0.08f),
-                        1.0f to Color.Black.copy(alpha = 0.24f),
+                        0.0f to Color.Black.copy(alpha = 0.16f),
+                        0.30f to Color.Black.copy(alpha = 0.02f),
+                        0.76f to Color.Black.copy(alpha = 0.06f),
+                        1.0f to Color.Black.copy(alpha = 0.22f),
                     )
                 },
             ),
     )
 }
 
+private val OutroSunburstPalette = MeshPalette(
+    listOf(
+        Color(0xFFF59E0B), // warm amber gold
+        Color(0xFFEA580C), // radiant Replay orange
+        Color(0xFFE11D48), // luminous rose crimson
+        Color(0xFF9333EA), // deep violet glow
+    ),
+)
+
 /**
  * Editorial color grading for [slide]: starts from the slide song's real artwork
  * colors, rotates to the slide's hue, and lifts saturation/luminance so vibrant
  * slides glow with luminous editorial richness while Artist/Song spotlight
- * slides sit in moody studio lighting.
+ * slides sit in moody studio lighting. The closing [YearSlide.OUTRO] returns
+ * full-circle to the signature warm Replay sunburst glow.
  */
 @Composable
-private fun paletteFor(year: ReplayYear, slide: YearSlide): com.fortune.vibramusic.ui.player.MeshPalette {
+private fun paletteFor(year: ReplayYear, slide: YearSlide): MeshPalette {
+    if (slide == YearSlide.OUTRO) return OutroSunburstPalette
     val artwork = year.clips[slide]?.thumbnailUrl ?: year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl
     val base = rememberArtworkColors(artwork).rotated(slide.hue)
     val moodySpotlight = slide == YearSlide.ARTIST_REVEAL || slide == YearSlide.SONG_REVEAL
     return remember(base, moodySpotlight) {
         val hsl = FloatArray(3)
-        com.fortune.vibramusic.ui.player.MeshPalette(
+        MeshPalette(
             base.colors.mapIndexed { idx, color ->
                 ColorUtils.colorToHSL(color.toArgb(), hsl)
                 if (moodySpotlight) {
@@ -877,7 +1024,7 @@ internal fun YearCardStill(year: ReplayYear, slide: YearSlide, modifier: Modifie
     val palette = paletteFor(year, slide)
     val clock = remember { SlideClock({ PAGE_MS }, reduceMotion = false, isStill = true) }
     Box(modifier.background(Color(0xFF17171A))) {
-        YearBackdrop(slide, palette, animated = false)
+        YearBackdrop(slide, palette, animated = false, paused = true)
         androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
             YearSlideContent(slide, year, palette)
         }

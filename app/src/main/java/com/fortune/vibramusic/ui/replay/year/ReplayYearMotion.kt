@@ -432,7 +432,8 @@ fun KineticText(
                     clock,
                     start = start + index * stagger,
                     duration = 480,
-                    fromY = 22.dp,
+                    fromY = 20.dp,
+                    haptic = null,
                 ),
             )
         }

@@ -28,7 +28,7 @@ import java.util.Locale
  */
 enum class YearSlide {
     OPENER, MINUTES, BUSIEST_DAY, CLOCK, GENRES, ARTIST_REVEAL, TOP_ARTISTS,
-    SONG_REVEAL, TOP_SONGS, ALBUMS, MONTHS, DISCOVERY, SUMMARY;
+    SONG_REVEAL, TOP_SONGS, ALBUMS, MONTHS, DISCOVERY, SUMMARY, OUTRO;
 
     /**
      * How far into the card its big moment lands, in ms.
@@ -51,7 +51,7 @@ enum class YearSlide {
 
     private companion object {
         // Irregular steps for the reason in storyHue: an even walk looks like a demo.
-        val HUES = floatArrayOf(0f, 40f, 75f, 120f, 160f, 205f, 235f, 270f, 300f, 330f, 20f, 100f, 180f)
+        val HUES = floatArrayOf(0f, 40f, 75f, 120f, 160f, 205f, 235f, 270f, 300f, 330f, 20f, 100f, 180f, 25f)
     }
 }
 
@@ -128,6 +128,7 @@ class ReplayYear(val data: ReplayYearData) {
         val planned = HashMap<YearSlide, Song?>()
         planned[YearSlide.SONG_REVEAL] = first
         planned[YearSlide.SUMMARY] = first
+        planned[YearSlide.OUTRO] = first
         planned[YearSlide.ARTIST_REVEAL] = artistReveal
         planned[YearSlide.TOP_ARTISTS] = topArtists
         planned[YearSlide.TOP_SONGS] = topSongs

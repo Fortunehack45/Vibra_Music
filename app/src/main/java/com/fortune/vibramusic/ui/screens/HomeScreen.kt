@@ -92,7 +92,7 @@ import com.fortune.vibramusic.ui.components.trackColumnWidth
 import com.fortune.vibramusic.ui.player.MeshGradientBackground
 import com.fortune.vibramusic.ui.player.MeshPalette
 import com.fortune.vibramusic.ui.replay.year.ReplayYearBadge
-import com.fortune.vibramusic.ui.replay.year.ReplayYearButton
+import com.fortune.vibramusic.ui.replay.year.ReplayYearHomeCard
 
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
@@ -134,7 +134,7 @@ fun HomeScreen(
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
     artworkMotion: Boolean = true,
-    /** The Replay year story's button beside the heading, or null for none. See [ReplayYearButton]. */
+    /** The December Replay year section at the top of Home, or null outside Dec 1–31. See [ReplayYearHomeCard]. */
     replayYear: ReplayYearBadge? = null,
 ) {
     val recentsViewType by AppSettings.homeRecentsViewType.collectAsStateWithLifecycle()
@@ -152,24 +152,27 @@ fun HomeScreen(
                 contentPadding = contentPadding,
             ) {
                 item {
-                    Row(
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.displayLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        if (replayYear != null) {
-                            Spacer(Modifier.width(12.dp))
-                            ReplayYearButton(replayYear, height = 26.dp)
-                        }
-                    }
+                    )
                 }
                 if (!signedIn && onSignIn != null) {
                     item {
                         SignInBanner(onSignIn = onSignIn, modifier = Modifier.padding(bottom = 8.dp))
+                    }
+                }
+                if (replayYear != null) {
+                    item(key = "replay-year-${replayYear.year}") {
+                        Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                            SectionHeader("Replay ${replayYear.year}")
+                            ReplayYearHomeCard(
+                                badge = replayYear,
+                                modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+                            )
+                        }
                     }
                 }
                 if (onTopPickClick != null) {

@@ -2,10 +2,13 @@ package com.fortune.vibramusic.ui.replay.year
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.fortune.vibramusic.data.model.Song
 import com.fortune.vibramusic.data.stats.ArtistFacts
 import com.fortune.vibramusic.data.stats.ListeningStats
@@ -36,8 +39,8 @@ enum class YearSlide {
      */
     val revealAtMs: Long
         get() = when (this) {
-            ARTIST_REVEAL -> 3_400L
-            SONG_REVEAL -> 3_000L
+            ARTIST_REVEAL -> 900L
+            SONG_REVEAL -> 900L
             OPENER -> 1_200L
             else -> 1_600L
         }
@@ -194,19 +197,26 @@ class ReplayYear(val data: ReplayYearData) {
 }
 
 /**
- * The year the button on Home offers, or null while there is none.
+ * The year the Replay section on Home offers, or null outside Dec 1–31 or
+ * when there is no listening data for that year.
  *
- * Read a moment after Home appears rather than with it: Home's first frame is
- * the app opening, and a dozen month files are not worth a dropped frame of it.
- * Re-read whenever [active] comes back, so a year that grew while the app was
- * in the background is the year that opens.
+ * Re-checked whenever Home becomes active or the app returns to the foreground,
+ * so the section appears automatically on Dec 1 of each year with the new year
+ * and disappears automatically once Dec 31 has passed.
  */
 @Composable
 fun rememberReplayYear(active: Boolean): ReplayYear? {
     var year by remember { mutableStateOf<ReplayYear?>(null) }
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
-        val shown = ReplayYear.yearShown(LocalDate.now()) ?: run { year = null; return@LaunchedEffect }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val foreground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+
+    LaunchedEffect(active, foreground) {
+        if (!active || !foreground) return@LaunchedEffect
+        val shown = ReplayYear.yearShown(LocalDate.now()) ?: run {
+            year = null
+            return@LaunchedEffect
+        }
         delay(HOME_SETTLE_MS)
         val data = ListeningStats.year(shown)
         year = if (data.summary.isEmpty) null else ReplayYear(data)

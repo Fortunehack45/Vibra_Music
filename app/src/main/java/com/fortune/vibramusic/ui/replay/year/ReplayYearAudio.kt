@@ -118,13 +118,17 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
     }
 
     /**
-     * Fades the clip being heard out and [clip] in. Null fades to silence, for
-     * a card with nothing to play. Already playing [clip] carries on.
+     * Fades the clip being heard out and [clip] in with a true equal-power
+     * cosine crossfade. Waits until the incoming deck is buffered (`STATE_READY`)
+     * before beginning the volume ramp so tracks never jump in mid-fade.
      */
     fun play(clip: Clip?) {
         val current = decks[live]
         if (clip != null && current.key == clip.key) {
-            if (!held) current.player.play()
+            if (!held) {
+                if (!current.player.isPlaying) current.player.play()
+                fade(current, if (muted) 0f else 1f, RESUME_FADE_MS)
+            }
             return
         }
         stop(current, FADE_OUT_MS)
@@ -134,16 +138,30 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
         live = 1 - live
         next.player.volume = 0f
         if (!held) next.player.play()
-        fade(next, if (muted) 0f else 1f, FADE_IN_MS)
+        fadeInWhenReady(next, if (muted) 0f else 1f, FADE_IN_MS)
     }
 
-    /** A finger is on the card, or the share sheet is up: everything holds. */
+    /**
+     * A finger is on the card, or the share sheet is up: softly ramps volume
+     * down before pausing, and ramps smoothly back up on release so there is
+     * never an audible click or pop.
+     */
     fun hold(holding: Boolean) {
         if (held == holding) return
         held = holding
         val deck = decks[live]
         if (deck.key == null) return
-        if (holding) deck.player.pause() else deck.player.play()
+        deck.fade?.cancel()
+        if (holding) {
+            deck.fade = scope.launch {
+                ramp(deck.player, 0f, HOLD_FADE_OUT_MS)
+                if (held) deck.player.pause()
+            }
+        } else {
+            deck.player.volume = 0f
+            deck.player.play()
+            fade(deck, if (muted) 0f else 1f, RESUME_FADE_MS)
+        }
     }
 
     /**
@@ -198,25 +216,55 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
         deck.fade = scope.launch { ramp(deck.player, to, millis) }
     }
 
-    /** Volume from wherever it is to [to], in small steps, a frame or so apart. */
+    private fun fadeInWhenReady(deck: Deck, to: Float, millis: Long) {
+        deck.fade?.cancel()
+        deck.fade = scope.launch {
+            if (to <= 0f) {
+                deck.player.volume = 0f
+                return@launch
+            }
+            // Wait briefly for ExoPlayer to finish buffering before starting the
+            // volume curve so the listener hears the full smooth fade-in.
+            var waited = 0L
+            while (deck.player.playbackState != Player.STATE_READY && waited < READY_WAIT_MS) {
+                delay(STEP_MS)
+                waited += STEP_MS
+            }
+            if (!held && decks[live] === deck) {
+                ramp(deck.player, if (muted) 0f else to, millis)
+            }
+        }
+    }
+
+    /** Equal-power cosine volume ramp — constant perceived loudness across crossfades. */
     private suspend fun ramp(player: ExoPlayer, to: Float, millis: Long) {
         val from = player.volume
+        if (kotlin.math.abs(to - from) < 0.002f) {
+            player.volume = to
+            return
+        }
         val steps = (millis / STEP_MS).coerceAtLeast(1)
+        val halfPi = (kotlin.math.PI / 2.0).toFloat()
         for (i in 1..steps) {
             delay(STEP_MS)
             val t = i.toFloat() / steps
-            // Rising fast and falling late: a straight line in both directions
-            // sounds like a dip in the middle of the crossfade.
-            val eased = if (to > from) kotlin.math.sqrt(t) else t * t
-            player.volume = from + (to - from) * eased
+            val eased = if (to > from) {
+                kotlin.math.sin(t * halfPi)
+            } else {
+                1f - kotlin.math.cos(t * halfPi)
+            }
+            player.volume = (from + (to - from) * eased).coerceIn(0f, 1f)
         }
-        player.volume = to
+        player.volume = to.coerceIn(0f, 1f)
     }
 
     private companion object {
-        const val FADE_IN_MS = 500L
-        const val FADE_OUT_MS = 420L
-        const val MUTE_FADE_MS = 200L
+        const val FADE_IN_MS = 900L
+        const val FADE_OUT_MS = 820L
+        const val HOLD_FADE_OUT_MS = 140L
+        const val RESUME_FADE_MS = 220L
+        const val MUTE_FADE_MS = 240L
+        const val READY_WAIT_MS = 1_500L
         const val STEP_MS = 16L
     }
 }

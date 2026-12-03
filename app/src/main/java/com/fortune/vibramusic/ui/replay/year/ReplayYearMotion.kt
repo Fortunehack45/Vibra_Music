@@ -115,8 +115,14 @@ fun easeInOutCubic(x: Float): Float =
 fun easeOutExpo(x: Float): Float =
     if (x >= 1f) 1f else if (x <= 0f) 0f else 1f - 2f.pow(-10f * x)
 
-/** Past the end and back: the spring-like overshoot the entrances land with. */
-fun easeOutBack(x: Float, overshoot: Float = 1.70158f): Float {
+/** Silky quintic deceleration — effortless editorial glide with zero overshoot. */
+fun easeOutQuint(x: Float): Float {
+    val inv = 1f - x.coerceIn(0f, 1f)
+    return 1f - inv * inv * inv * inv * inv
+}
+
+/** Past the end and back: kept mild for subtle micro-settle where needed. */
+fun easeOutBack(x: Float, overshoot: Float = 1.15f): Float {
     val c3 = overshoot + 1f
     val y = x - 1f
     return 1f + c3 * y * y * y + overshoot * y * y
@@ -126,22 +132,20 @@ fun easeOutBack(x: Float, overshoot: Float = 1.70158f): Float {
 
 /**
  * Arrives at [start]: rises from [fromY] (or slides from [fromX]), grows from
- * [fromScale], turns from [fromRotation], and lands with a small overshoot.
- * With motion reduced it only fades.
+ * [fromScale], turns from [fromRotation], and lands smoothly with quintic
+ * deceleration. With motion reduced it only fades.
  */
 fun Modifier.enter(
     clock: SlideClock,
     start: Long,
-    duration: Long = 560,
-    fromY: Dp = 36.dp,
+    duration: Long = 580,
+    fromY: Dp = 28.dp,
     fromX: Dp = 0.dp,
     fromScale: Float = 1f,
     fromRotation: Float = 0f,
     haptic: Haptic? = Haptic.Tick,
 ): Modifier {
-    // Felt as it lands: the overshoot curve first reaches its place a little
-    // under halfway through.
-    if (haptic != null) clock.beat(start + duration * 45 / 100, haptic)
+    if (haptic != null) clock.beat(start + duration * 35 / 100, haptic)
     return enterLayer(clock, start, duration, fromY, fromX, fromScale, fromRotation)
 }
 
@@ -155,9 +159,9 @@ private fun Modifier.enterLayer(
     fromRotation: Float,
 ): Modifier = graphicsLayer {
     val p = window(clock.elapsed(), start, duration)
-    alpha = easeOutCubic((p * 1.6f).coerceAtMost(1f))
+    alpha = easeOutCubic((p * 1.8f).coerceAtMost(1f))
     if (clock.reduceMotion) return@graphicsLayer
-    val e = easeOutBack(p)
+    val e = easeOutQuint(p)
     translationY = fromY.toPx() * (1f - e)
     translationX = fromX.toPx() * (1f - e)
     val s = fromScale + (1f - fromScale) * e
@@ -173,7 +177,7 @@ private fun Modifier.enterLayer(
 fun Modifier.editorialEnter(
     clock: SlideClock,
     start: Long,
-    duration: Long = 540,
+    duration: Long = 560,
     fromY: Dp = 24.dp,
     fromX: Dp = 0.dp,
     fromScale: Float = 1f,
@@ -194,41 +198,39 @@ fun Modifier.editorialEnter(
 }
 
 /**
- * The big reveal: drops in from far too big, lands hard, and shakes the frame
- * for a moment as it hits.
+ * Cinematic editorial focus reveal: settles softly from a gentle scale offset
+ * into crisp focus with zero cartoonish bounce or shake.
  */
-fun Modifier.slam(clock: SlideClock, start: Long, duration: Long = 480, from: Float = 2.6f): Modifier {
-    // The thud lands when it first hits full size, the moment the shake starts from.
-    clock.beat(start + duration * 6 / 10, Haptic.Slam)
-    return slamLayer(clock, start, duration, from)
-}
-
-private fun Modifier.slamLayer(clock: SlideClock, start: Long, duration: Long, from: Float): Modifier = graphicsLayer {
-    val t = clock.elapsed()
-    val p = window(t, start, duration)
-    alpha = easeOutCubic((p * 2.2f).coerceAtMost(1f))
-    if (clock.reduceMotion) return@graphicsLayer
-    val s = from + (1f - from) * easeOutBack(p, overshoot = 1.2f)
-    scaleX = s
-    scaleY = s
-    val after = t - start - duration
-    if (after in 0f..SHAKE_MS) {
-        val decay = exp(-after / 90f)
-        translationX = sin(after / 14f) * 14.dp.toPx() * decay
-        rotationZ = sin(after / 19f) * 2.2f * decay
+fun Modifier.editorialFocusEnter(
+    clock: SlideClock,
+    start: Long,
+    duration: Long = 640,
+    fromScale: Float = 1.09f,
+    fromY: Dp = 14.dp,
+    haptic: Haptic? = Haptic.Tap,
+): Modifier {
+    if (haptic != null) clock.beat(start + duration * 40 / 100, haptic)
+    return graphicsLayer {
+        val p = window(clock.elapsed(), start, duration)
+        alpha = easeOutCubic((p * 1.9f).coerceAtMost(1f))
+        if (clock.reduceMotion) return@graphicsLayer
+        val e = easeOutQuint(p)
+        val s = fromScale + (1f - fromScale) * e
+        scaleX = s
+        scaleY = s
+        translationY = fromY.toPx() * (1f - e)
     }
 }
 
-/** The whole card jolts as a [slam] lands under it. */
-fun Modifier.shake(clock: SlideClock, at: Long): Modifier = graphicsLayer {
-    if (clock.reduceMotion) return@graphicsLayer
-    val after = clock.elapsed() - at
-    if (after in 0f..SHAKE_MS) {
-        val decay = exp(-after / 110f)
-        translationX = sin(after / 11f) * 7.dp.toPx() * decay
-        translationY = cos(after / 13f) * 5.dp.toPx() * decay
-    }
-}
+/**
+ * Retained for source compatibility; delegates to calm editorial focus reveal
+ * with no jarring jolt.
+ */
+fun Modifier.slam(clock: SlideClock, start: Long, duration: Long = 560, from: Float = 1.12f): Modifier =
+    editorialFocusEnter(clock, start = start, duration = duration, fromScale = from.coerceIn(0.86f, 1.16f), haptic = Haptic.Tap)
+
+/** No-op retained for source compatibility (editorial motion never shakes the viewport). */
+fun Modifier.shake(clock: SlideClock, at: Long): Modifier = this
 
 /** A slow swell once [start] has passed, so nothing on a card is ever quite still. */
 fun Modifier.breathe(clock: SlideClock, start: Long, amount: Float = 0.025f, periodMs: Float = 2_600f): Modifier =
@@ -324,6 +326,66 @@ fun HorizontalTicker(
                     val endX = -size.width - viewportPx * 0.12f
                     translationX = startX + (endX - startX) * phase
                     alpha = easeOutCubic((p * 6f).coerceAtMost(1f))
+                },
+        )
+    }
+}
+
+/**
+ * Giant multi-line editorial panoramic sweep (right-to-left) that carries huge
+ * kinetic copy across the viewport edge-to-edge, then glides cleanly out.
+ */
+@Composable
+fun PanoramicMarquee(
+    text: String,
+    start: Long,
+    duration: Long,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
+    val clock = LocalSlideClock.current
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds(),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val viewportPx = constraints.maxWidth.toFloat()
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            softWrap = false,
+            modifier = Modifier
+                .wrapContentWidth(Alignment.Start, unbounded = true)
+                .graphicsLayer {
+                    if (clock.reduceMotion || clock.isStill) {
+                        val fitScale = if (size.width > viewportPx && size.width > 0f) {
+                            (viewportPx / size.width).coerceIn(0.45f, 1f)
+                        } else {
+                            1f
+                        }
+                        scaleX = fitScale
+                        scaleY = fitScale
+                        translationX = (viewportPx - size.width) / 2f
+                        alpha = 1f
+                        return@graphicsLayer
+                    }
+                    val t = clock.elapsed()
+                    val p = window(t, start, duration)
+                    if (p <= 0f || p >= 1f) {
+                        alpha = 0f
+                        return@graphicsLayer
+                    }
+                    val startX = viewportPx * 1.04f
+                    val endX = -size.width - viewportPx * 0.08f
+                    // Gentle speed contour: glides smoothly across center so it stays effortlessly readable
+                    val eased = p * 0.65f + easeInOutCubic(p) * 0.35f
+                    translationX = startX + (endX - startX) * eased
+                    val fadeIn = easeOutCubic((p * 10f).coerceAtMost(1f))
+                    val fadeOut = 1f - easeOutCubic(((p - 0.88f) / 0.12f).coerceIn(0f, 1f))
+                    alpha = fadeIn * fadeOut
                 },
         )
     }

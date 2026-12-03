@@ -52,7 +52,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -459,12 +458,6 @@ fun ReplayYearStories(
                             writeMuted(context, muted)
                         },
                     )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.62f),
-                        modifier = Modifier.size(22.dp),
-                    )
                     ReplayGlassCircleButton(
                         icon = Icons.Rounded.IosShare,
                         contentDescription = stringResource(R.string.share_my_replay),
@@ -575,8 +568,8 @@ private val FluidEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 private fun transitionInto(slide: YearSlide, forward: Boolean, reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) return fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-    val enterMs = 600
-    val exitMs = 460
+    val enterMs = 640
+    val exitMs = 480
     return when (slide) {
         YearSlide.OPENER, YearSlide.SUMMARY ->
             (scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = if (forward) 0.96f else 1.04f) +
@@ -584,11 +577,11 @@ private fun transitionInto(slide: YearSlide, forward: Boolean, reduceMotion: Boo
                 (scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = if (forward) 1.03f else 0.97f) +
                     fadeOut(tween(exitMs, easing = FluidEaseOut)))
         else ->
-            (slideInHorizontally(tween(enterMs, easing = FluidEaseOut)) { if (forward) (it * 0.48f).toInt() else -(it * 0.48f).toInt() } +
-                scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = 0.985f) +
-                fadeIn(tween(enterMs / 2 + 110, easing = FluidEaseOut))) togetherWith
-                (slideOutHorizontally(tween(exitMs, easing = FluidEaseOut)) { if (forward) -(it * 0.56f).toInt() else (it * 0.56f).toInt() } +
-                    scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = 0.985f) +
+            (slideInHorizontally(tween(enterMs, easing = FluidEaseOut)) { if (forward) (it * 0.16f).toInt() else -(it * 0.16f).toInt() } +
+                scaleIn(tween(enterMs, easing = FluidEaseOut), initialScale = 0.975f) +
+                fadeIn(tween(enterMs - 140, easing = FluidEaseOut))) togetherWith
+                (slideOutHorizontally(tween(exitMs, easing = FluidEaseOut)) { if (forward) -(it * 0.20f).toInt() else (it * 0.20f).toInt() } +
+                    scaleOut(tween(exitMs, easing = FluidEaseOut), targetScale = 0.975f) +
                     fadeOut(tween(exitMs, easing = FluidEaseOut)))
     }
 }

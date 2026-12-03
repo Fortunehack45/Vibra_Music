@@ -1,7 +1,6 @@
 package com.fortune.vibramusic.ui.replay.year
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
@@ -526,12 +524,11 @@ private fun ColumnScope.BusiestDay(year: ReplayYear, accent: Color) {
     val summary = year.data.summary
     val reveal = YearSlide.BUSIEST_DAY.revealAtMs
     val busiest = summary.busiestDay ?: return
-    val glassShape = RoundedCornerShape(18.dp)
 
     Text(
         text = stringResource(R.string.replay_year_busiest_start),
         style = Detail.copy(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.W600),
-        color = Color.White.copy(alpha = 0.76f),
+        color = Color.White.copy(alpha = 0.78f),
         modifier = Modifier.editorialEnter(clock, start = 120L, duration = 480L, fromY = 14.dp, haptic = null),
     )
     Spacer(Modifier.height(6.dp))
@@ -541,19 +538,17 @@ private fun ColumnScope.BusiestDay(year: ReplayYear, accent: Color) {
         color = Color.White,
         modifier = Modifier.editorialFocusEnter(clock, start = 280L, fromScale = 0.94f),
     )
-    Spacer(Modifier.height(16.dp))
-    Box(
-        Modifier
+    Spacer(Modifier.height(20.dp))
+    YearGrid(
+        year = year,
+        busiest = busiest,
+        accent = Color.White,
+        reveal = reveal,
+        modifier = Modifier
             .fillMaxWidth()
-            .weight(1f)
-            .clip(glassShape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.16f), glassShape)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-    ) {
-        YearGrid(year, busiest, Color.White, reveal, Modifier.fillMaxSize())
-    }
-    Spacer(Modifier.height(14.dp))
+            .weight(1f),
+    )
+    Spacer(Modifier.height(16.dp))
     Text(
         text = stringResource(R.string.replay_year_busiest_minutes, grouped(summary.busiestDayMs / 60_000)),
         style = Detail.copy(fontSize = 20.sp, fontWeight = FontWeight.W700),
@@ -561,24 +556,19 @@ private fun ColumnScope.BusiestDay(year: ReplayYear, accent: Color) {
         modifier = Modifier.editorialEnter(clock, start = reveal + 260L, fromY = 16.dp, haptic = null),
     )
     year.data.busiestDaySong?.let { song ->
-        Spacer(Modifier.height(10.dp))
-        val songShape = RoundedCornerShape(14.dp)
+        Spacer(Modifier.height(12.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .editorialEnter(clock, start = reveal + 520L, fromY = 16.dp, haptic = Haptic.Tick)
-                .clip(songShape)
-                .background(Color.White.copy(alpha = 0.11f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.16f), songShape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .editorialEnter(clock, start = reveal + 520L, fromY = 16.dp, haptic = Haptic.Tick),
         ) {
-            Cover(song.thumbnailUrl, song.title, 44.dp, RoundedCornerShape(8.dp), ROW_ART_PX, elevated = true)
-            Spacer(Modifier.width(12.dp))
+            Cover(song.thumbnailUrl, song.title, 48.dp, RoundedCornerShape(10.dp), ROW_ART_PX, elevated = true)
+            Spacer(Modifier.width(14.dp))
             Text(
                 text = stringResource(R.string.replay_year_busiest_song, song.title),
-                style = Detail.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.W600),
-                color = Color.White.copy(alpha = 0.92f),
+                style = Detail.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W700),
+                color = Color.White.copy(alpha = 0.94f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -611,14 +601,20 @@ private fun YearGrid(year: ReplayYear, busiest: String, accent: Color, reveal: L
         java.time.Month.entries.map { it.getDisplayName(DateTextStyle.NARROW, java.util.Locale.getDefault()) }
     }
     Row(modifier) {
-        Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+        Column(Modifier.padding(end = 8.dp)) {
             monthLabels.forEachIndexed { m, label ->
-                Text(
-                    label,
-                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.W700),
-                    color = Color.White.copy(alpha = 0.62f),
-                    modifier = Modifier.weight(1f).editorialEnter(clock, 180L + m * 60L, fromY = 0.dp, fromX = (-10).dp, haptic = null),
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .editorialEnter(clock, 180L + m * 55L, fromY = 0.dp, fromX = (-10).dp, haptic = null),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        label,
+                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.W700),
+                        color = Color.White.copy(alpha = 0.68f),
+                    )
+                }
             }
         }
         Spacer(
@@ -632,19 +628,19 @@ private fun YearGrid(year: ReplayYear, busiest: String, accent: Color, reveal: L
                     val gap = cell * 0.20f
                     val box = cell - gap
                     for (m in 0 until 12) {
-                        val rowIn = easeOutCubic(window(t, 180L + m * 60L, 420))
+                        val rowIn = easeOutCubic(window(t, 180L + m * 55L, 420))
                         if (rowIn <= 0f) continue
                         val y = m * rowH + (rowH - box) / 2f
                         for (d in 0 until 31) {
                             val v = cells[m][d]
                             if (v < 0f) continue
                             val x = d * cell
-                            val lit = if (v > 0f) 0.28f + 0.62f * v else 0.08f
+                            val lit = if (v > 0f) 0.36f + 0.64f * v else 0.13f
                             drawRoundRect(
                                 color = Color.White.copy(alpha = lit * rowIn),
                                 topLeft = Offset(x, y),
                                 size = Size(box, box),
-                                cornerRadius = CornerRadius(box * 0.30f),
+                                cornerRadius = CornerRadius(box * 0.32f),
                             )
                         }
                     }
@@ -928,53 +924,56 @@ private fun ColumnScope.SongReveal(year: ReplayYear, accent: Color, confetti: Li
     Spacer(Modifier.weight(1f))
 }
 
-/** A chart of up to five, cascading in sleek translucent glass rows. */
+/** A borderless editorial chart of up to five floating cleanly over the full-bleed canvas. */
 @Composable
 private fun ColumnScope.RankList(title: String, rows: List<ReplayRow>, circular: Boolean, accent: Color) {
     val clock = LocalSlideClock.current
-    val reveal = 420L
-    val rowShape = RoundedCornerShape(16.dp)
+    val reveal = 380L
     SetupLine(title)
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(20.dp))
     Column(
         Modifier.fillMaxWidth().weight(1f),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         rows.forEachIndexed { index, row ->
             val lead = index == 0
-            val art = if (lead) 68.dp else 52.dp
+            val art = if (lead) 76.dp else 56.dp
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .editorialEnter(clock, reveal + index * 110L, duration = 560L, fromX = 36.dp, fromY = 0.dp, haptic = Haptic.Tick)
-                    .clip(rowShape)
-                    .background(Color.White.copy(alpha = if (lead) 0.16f else 0.09f))
-                    .border(0.75.dp, Color.White.copy(alpha = if (lead) 0.24f else 0.14f), rowShape)
-                    .padding(horizontal = 14.dp, vertical = if (lead) 12.dp else 9.dp),
+                    .editorialEnter(
+                        clock,
+                        start = reveal + index * 115L,
+                        duration = 580L,
+                        fromY = 22.dp,
+                        fromX = 0.dp,
+                        fromScale = 0.96f,
+                        haptic = Haptic.Tick,
+                    ),
             ) {
                 Text(
                     "${row.rank}",
-                    style = huge(if (lead) 30.sp else 22.sp).copy(fontFamily = YearDigits, letterSpacing = (-0.8).sp),
-                    color = Color.White.copy(alpha = if (lead) 1f else 0.65f),
-                    modifier = Modifier.width(34.dp),
+                    style = huge(if (lead) 34.sp else 24.sp).copy(fontFamily = YearDigits, letterSpacing = (-1.0).sp),
+                    color = Color.White.copy(alpha = if (lead) 1f else 0.68f),
+                    modifier = Modifier.width(38.dp),
                 )
                 Cover(
                     url = row.artworkUrl,
                     fallbackText = row.title,
                     size = art,
-                    shape = if (circular) CircleShape else RoundedCornerShape(10.dp),
+                    shape = if (circular) CircleShape else RoundedCornerShape(if (lead) 12.dp else 10.dp),
                     px = if (lead) CARD_ART_PX else ROW_ART_PX,
                     elevated = true,
                 )
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         row.title,
                         style = TextStyle(
-                            fontSize = if (lead) 20.sp else 17.sp,
+                            fontSize = if (lead) 22.sp else 18.sp,
                             fontWeight = FontWeight.W800,
-                            letterSpacing = (-0.3).sp,
+                            letterSpacing = (-0.4).sp,
                         ),
                         color = Color.White,
                         maxLines = 1,
@@ -983,8 +982,8 @@ private fun ColumnScope.RankList(title: String, rows: List<ReplayRow>, circular:
                     row.subtitle?.takeIf { it.isNotBlank() }?.let {
                         Text(
                             it,
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.W500),
-                            color = Color.White.copy(alpha = 0.74f),
+                            style = TextStyle(fontSize = if (lead) 14.sp else 13.sp, fontWeight = FontWeight.W500),
+                            color = Color.White.copy(alpha = 0.76f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -995,20 +994,19 @@ private fun ColumnScope.RankList(title: String, rows: List<ReplayRow>, circular:
     }
 }
 
-/** Each month's top song on a sleek glass-framed horizontal gallery ribbon running through the year. */
+/** Each month's top song floating cleanly along an edge-to-edge horizontal gallery ribbon. */
 @Composable
 private fun ColumnScope.Months(year: ReplayYear, accent: Color) {
     val clock = LocalSlideClock.current
     val tops = year.data.monthTops
-    val tileShape = RoundedCornerShape(16.dp)
     SetupLine(stringResource(R.string.replay_year_months))
     Spacer(Modifier.weight(0.45f))
-    val card = 176.dp
-    val gap = 12.dp
+    val card = 168.dp
+    val gap = 16.dp
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .height(card + 96.dp)
+            .height(card + 92.dp)
             .layout { measurable, constraints ->
                 val bleed = 22.dp.roundToPx()
                 val fullW = constraints.maxWidth + bleed * 2
@@ -1037,22 +1035,18 @@ private fun ColumnScope.Months(year: ReplayYear, accent: Color) {
                 Column(
                     Modifier
                         .width(card)
-                        .editorialEnter(clock, 340L + index * 80L, duration = 560L, fromY = 24.dp, haptic = null)
-                        .clip(tileShape)
-                        .background(Color.White.copy(alpha = 0.11f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.18f), tileShape)
-                        .padding(10.dp),
+                        .editorialEnter(clock, 320L + index * 85L, duration = 560L, fromY = 24.dp, fromScale = 0.95f, haptic = null),
                 ) {
                     Text(
                         top.month.month.getDisplayName(DateTextStyle.SHORT, java.util.Locale.getDefault()).uppercase(),
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.W800, letterSpacing = 0.8.sp),
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = Color.White.copy(alpha = 0.82f),
                     )
                     Spacer(Modifier.height(8.dp))
                     Cover(
                         top.song.song.thumbnailUrl,
                         top.song.song.title,
-                        card - 20.dp,
+                        card,
                         RoundedCornerShape(10.dp),
                         CARD_ART_PX,
                         elevated = true,
@@ -1060,7 +1054,7 @@ private fun ColumnScope.Months(year: ReplayYear, accent: Color) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         top.song.song.title,
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.W800, letterSpacing = (-0.2).sp),
+                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.W800, letterSpacing = (-0.2).sp),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1068,8 +1062,8 @@ private fun ColumnScope.Months(year: ReplayYear, accent: Color) {
                     if (top.song.song.artist.isNotBlank()) {
                         Text(
                             top.song.song.artist,
-                            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.W500),
-                            color = Color.White.copy(alpha = 0.72f),
+                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.W500),
+                            color = Color.White.copy(alpha = 0.74f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

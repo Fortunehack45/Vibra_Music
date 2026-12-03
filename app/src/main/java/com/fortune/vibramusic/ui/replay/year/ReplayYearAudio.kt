@@ -79,7 +79,7 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
                 .build(),
             false,
         )
-        repeatMode = Player.REPEAT_MODE_OFF
+        repeatMode = Player.REPEAT_MODE_ONE
         volume = 0f
     }
 
@@ -108,8 +108,6 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
         if (clip == null || decks[live].key == clip.key) return
         val deck = decks[1 - live]
         if (deck.key == clip.key) return
-        // The waiting deck is usually the one the last card is still fading out
-        // on. Loading over it now would cut that fade dead, so it waits.
         val fading = deck.fade
         scope.launch {
             fading?.join()
@@ -118,9 +116,10 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
     }
 
     /**
-     * Fades the clip being heard out and [clip] in with a true equal-power
-     * cosine crossfade. Waits until the incoming deck is buffered (`STATE_READY`)
-     * before beginning the volume ramp so tracks never jump in mid-fade.
+     * Transitions to [clip] with a ready-synchronized, equal-power cosine overlap
+     * crossfade: the outgoing track keeps playing smoothly until the incoming deck
+     * is buffered (`STATE_READY`), then both decks crossfade simultaneously with
+     * zero silence gap and constant perceived loudness.
      */
     fun play(clip: Clip?) {
         val current = decks[live]
@@ -131,14 +130,29 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
             }
             return
         }
-        stop(current, FADE_OUT_MS)
-        if (clip == null) return
+        if (clip == null) {
+            stop(current, FADE_OUT_MS)
+            return
+        }
         val next = decks[1 - live]
         if (next.key != clip.key) load(next, clip)
         live = 1 - live
         next.player.volume = 0f
-        if (!held) next.player.play()
-        fadeInWhenReady(next, if (muted) 0f else 1f, FADE_IN_MS)
+        next.fade?.cancel()
+        next.fade = scope.launch {
+            var waited = 0L
+            while (next.player.playbackState != Player.STATE_READY && waited < READY_WAIT_MS) {
+                delay(STEP_MS)
+                waited += STEP_MS
+            }
+            stop(current, FADE_OUT_MS)
+            if (!held && decks[live] === next) {
+                next.player.play()
+                if (!muted) {
+                    ramp(next.player, 1f, FADE_IN_MS)
+                }
+            }
+        }
     }
 
     /**
@@ -183,7 +197,7 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
             }
             after.launch {
                 try {
-                    ramp(player, 0f, FADE_OUT_MS)
+                    ramp(player, 0f, CLOSE_FADE_MS)
                 } finally {
                     player.release()
                 }
@@ -216,26 +230,6 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
         deck.fade = scope.launch { ramp(deck.player, to, millis) }
     }
 
-    private fun fadeInWhenReady(deck: Deck, to: Float, millis: Long) {
-        deck.fade?.cancel()
-        deck.fade = scope.launch {
-            if (to <= 0f) {
-                deck.player.volume = 0f
-                return@launch
-            }
-            // Wait briefly for ExoPlayer to finish buffering before starting the
-            // volume curve so the listener hears the full smooth fade-in.
-            var waited = 0L
-            while (deck.player.playbackState != Player.STATE_READY && waited < READY_WAIT_MS) {
-                delay(STEP_MS)
-                waited += STEP_MS
-            }
-            if (!held && decks[live] === deck) {
-                ramp(deck.player, if (muted) 0f else to, millis)
-            }
-        }
-    }
-
     /** Equal-power cosine volume ramp — constant perceived loudness across crossfades. */
     private suspend fun ramp(player: ExoPlayer, to: Float, millis: Long) {
         val from = player.volume
@@ -259,12 +253,13 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
     }
 
     private companion object {
-        const val FADE_IN_MS = 900L
-        const val FADE_OUT_MS = 820L
-        const val HOLD_FADE_OUT_MS = 140L
-        const val RESUME_FADE_MS = 220L
-        const val MUTE_FADE_MS = 240L
-        const val READY_WAIT_MS = 1_500L
+        const val FADE_IN_MS = 1_050L
+        const val FADE_OUT_MS = 960L
+        const val CLOSE_FADE_MS = 520L
+        const val HOLD_FADE_OUT_MS = 160L
+        const val RESUME_FADE_MS = 260L
+        const val MUTE_FADE_MS = 280L
+        const val READY_WAIT_MS = 1_800L
         const val STEP_MS = 16L
     }
 }

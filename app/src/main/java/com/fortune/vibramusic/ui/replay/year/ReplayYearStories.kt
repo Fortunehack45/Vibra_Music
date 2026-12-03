@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -77,14 +78,20 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -255,56 +262,55 @@ fun ReplayYearStories(
     val palette = paletteFor(year, slide)
     val peekPalette = paletteFor(year, YearSlide.OPENER)
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val peekShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-    ) {
-        // Subtle peeking Replay background card tucked behind the rounded top edge
-        // of the full-screen story sheet — recreates the stacked modal sheet depth.
+    Box(Modifier.fillMaxSize()) {
+        // Radiant Replay mesh reaching all the way behind the system status bar (y = 0)
+        // so the top space above the rounded modal sheet glows seamlessly in Replay colours
+        // with zero black bar or rough cutout edge.
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp, start = 16.dp, end = 16.dp)
-                .height(48.dp)
+                .height(148.dp)
                 .graphicsLayer {
                     val pull = (dragOffsetY.value / (dismissThresholdPx * 2f)).coerceIn(0f, 1f)
-                    val s = 0.96f + 0.04f * pull
-                    scaleX = s
-                    scaleY = s
-                    alpha = 0.62f + 0.34f * pull
-                }
-                .clip(peekShape),
+                    alpha = 0.92f + 0.08f * pull
+                },
         ) {
             MeshGradientBackground(
                 palette = peekPalette,
-                trackKey = "replay-sheet-peek-${year.year}",
+                trackKey = "replay-status-glow-${year.year}",
                 animated = !reduceMotion,
             )
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.22f)),
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.24f),
+                            0.65f to Color.Black.copy(alpha = 0.14f),
+                            1.0f to Color.Black.copy(alpha = 0.36f),
+                        ),
+                    ),
             )
         }
 
-        // Main full-screen Replay modal sheet filling edge-to-edge on left, right, and bottom
+        // Main full-screen Replay modal sheet starting cleanly below the status bar
+        // and filling edge-to-edge on left, right, and bottom.
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(top = 15.dp)
+                .statusBarsPadding()
+                .padding(top = 6.dp)
                 .graphicsLayer {
                     val y = dragOffsetY.value.coerceAtLeast(0f)
                     translationY = y
                     val pull = (y / (dismissThresholdPx * 3.5f)).coerceIn(0f, 1f)
-                    val s = 1f - 0.03f * pull
+                    val s = 1f - 0.025f * pull
                     scaleX = s
                     scaleY = s
                 }
                 .clip(sheetShape)
-                .background(Color(0xFF141417))
+                .background(Color(0xFF121216))
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
@@ -390,25 +396,31 @@ fun ReplayYearStories(
             ) {
                 YearBackdrop(slide, palette, animated = !reduceMotion)
 
-                if (!ready) {
-                    Building()
-                } else {
-                    AnimatedContent(
-                        targetState = index,
-                        transitionSpec = { transitionInto(slides[targetState], forward, reduceMotion) },
-                        label = "year-slide",
-                    ) { shown ->
-                        val shownSlide = slides[shown]
-                        val shownPalette = paletteFor(year, shownSlide)
-                        val live = shown == index
-                        val clock = remember(live, reduceMotion, beats) {
-                            // A card on its way out stays as it finished rather
-                            // than replaying its entrance as it leaves.
-                            if (live) SlideClock({ progress * PAGE_MS }, reduceMotion, beats)
-                            else SlideClock({ Float.MAX_VALUE / 4f }, reduceMotion, isStill = true)
-                        }
-                        androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
-                            YearSlideContent(shownSlide, year, shownPalette)
+                Crossfade(
+                    targetState = ready,
+                    animationSpec = tween(520, easing = FluidEaseOut),
+                    label = "replay-ready",
+                ) { isReady ->
+                    if (!isReady) {
+                        ReplayIntroCurtain(year)
+                    } else {
+                        AnimatedContent(
+                            targetState = index,
+                            transitionSpec = { transitionInto(slides[targetState], forward, reduceMotion) },
+                            label = "year-slide",
+                        ) { shown ->
+                            val shownSlide = slides[shown]
+                            val shownPalette = paletteFor(year, shownSlide)
+                            val live = shown == index
+                            val clock = remember(live, reduceMotion, beats) {
+                                // A card on its way out stays as it finished rather
+                                // than replaying its entrance as it leaves.
+                                if (live) SlideClock({ progress * PAGE_MS }, reduceMotion, beats)
+                                else SlideClock({ Float.MAX_VALUE / 4f }, reduceMotion, isStill = true)
+                            }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
+                                YearSlideContent(shownSlide, year, shownPalette)
+                            }
                         }
                     }
                 }
@@ -601,34 +613,96 @@ private fun clipOf(
     return player.clipFor(song, seek)
 }
 
+private val StoryHeroDigits = FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W900))
+
+/**
+ * Cinematic editorial launch curtain shown briefly while the opening clip primes:
+ * softly crossfading full-bleed top artwork behind a crisp centered Vibra Music
+ * starburst + bold `Replay’26` wordmark — zero generic loading spinner or text.
+ */
 @Composable
-private fun Building() {
+private fun ReplayIntroCurtain(year: ReplayYear) {
     val clock = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { clock.animateTo(1f, tween(BUILD_MAX_MS.toInt(), easing = LinearEasing)) }
-    Column(
-        Modifier.fillMaxSize().padding(28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            LocalSlideClock provides SlideClock({ clock.value * BUILD_MAX_MS }, reduceMotion = false),
+    val shortYear = (year.year % 100).toString().padStart(2, '0')
+    val art = remember(year) {
+        (year.data.summary.artists.mapNotNull { it.artworkUrl } +
+            year.data.summary.songs.mapNotNull { it.song.thumbnailUrl })
+            .distinct()
+            .take(3)
+    }
+    LaunchedEffect(Unit) {
+        clock.animateTo(1f, tween(BUILD_MAX_MS.toInt(), easing = LinearEasing))
+    }
+    val slideClock = remember { SlideClock({ clock.value * BUILD_MAX_MS }, reduceMotion = false) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        art.forEachIndexed { idx, url ->
+            val slotMs = 540L
+            val slotStart = idx * slotMs
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val t = slideClock.elapsed()
+                        val fin = easeOutCubic(window(t, slotStart - 120L, 260L))
+                        val fout = if (idx == art.lastIndex) 0f else easeOutCubic(window(t, slotStart + slotMs - 100L, 260L))
+                        alpha = (fin * (1f - fout) * 0.44f).coerceIn(0f, 1f)
+                        val s = 1.04f + 0.08f * easeOutCubic(window(t, slotStart, slotMs + 260L))
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.28f),
+                        0.5f to Color.Black.copy(alpha = 0.16f),
+                        1.0f to Color.Black.copy(alpha = 0.42f),
+                    ),
+                ),
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.graphicsLayer {
+                val p = easeOutExpo(window(slideClock.elapsed(), 0L, 540L))
+                alpha = p
+                val s = 0.92f + 0.08f * p
+                scaleX = s
+                scaleY = s
+                translationY = 14.dp.toPx() * (1f - p)
+            },
         ) {
-            OrbitRings(start = 0, color = Color.White, modifier = Modifier.size(160.dp))
-            Spacer(Modifier.height(20.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_logo),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(34.dp),
+            )
+            Spacer(Modifier.height(14.dp))
             Text(
-                stringResource(R.string.replay_year_building),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.W800,
-                color = Color.White,
-                modifier = Modifier.breathe(LocalSlideClock.current, 0, amount = 0.04f, periodMs = 1_400f),
+                text = "Replay\u2019$shortYear",
+                style = TextStyle(
+                    fontFamily = StoryHeroDigits,
+                    fontSize = 54.sp,
+                    lineHeight = 56.sp,
+                    fontWeight = FontWeight.W900,
+                    letterSpacing = (-2.0).sp,
+                    color = Color.White,
+                ),
             )
         }
     }
 }
 
 /**
- * Top story chrome: circular Liquid Glass close button, thin segmented progress bar,
- * and the `Replay’26` / Vibra Music brand header beneath it.
+ * Top story chrome: soft legibility scrim, cleanly inset segmented progress bar,
+ * centered `Vibra Music Replay’YY` branding, and circular Liquid Glass close button.
  */
 @Composable
 private fun YearChrome(
@@ -648,58 +722,79 @@ private fun YearChrome(
 ) {
     val controls = if (still) Modifier.alpha(0f) else Modifier
     val shortYear = (year % 100).toString().padStart(2, '0')
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = controls) {
-            repeat(count) { i ->
-                // Read progress strictly in the draw phase so YearChrome never recomposes per frame.
-                if (i == current) {
-                    SmoothSegment(progress = progress, modifier = Modifier.weight(1f))
-                } else {
-                    Segment(fraction = if (i < current) 1f else 0f, modifier = Modifier.weight(1f))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Black.copy(alpha = 0.46f),
+                    0.68f to Color.Black.copy(alpha = 0.16f),
+                    1.0f to Color.Transparent,
+                ),
+            )
+            .padding(bottom = 18.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .then(controls),
+            ) {
+                repeat(count) { i ->
+                    // Read progress strictly in the draw phase so YearChrome never recomposes per frame.
+                    if (i == current) {
+                        SmoothSegment(progress = progress, modifier = Modifier.weight(1f))
+                    } else {
+                        Segment(fraction = if (i < current) 1f else 0f, modifier = Modifier.weight(1f))
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        Box(
-            Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_logo),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = "Vibra Music",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.W800,
-                    color = Color.White,
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = "Replay\u2019$shortYear",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.W600,
-                    color = Color.White.copy(alpha = 0.88f),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_logo),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Vibra Music",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.W800,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Replay\u2019$shortYear",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.W600,
+                        color = Color.White.copy(alpha = 0.90f),
+                    )
+                }
+                ReplayGlassCircleButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.close_replay),
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    backdrop = backdrop,
+                    glassPerformance = glassPerformance,
+                    onClick = onClose,
+                    modifier = Modifier.align(Alignment.CenterEnd).then(controls),
                 )
             }
-            ReplayGlassCircleButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.close_replay),
-                size = 36.dp,
-                iconSize = 18.dp,
-                backdrop = backdrop,
-                glassPerformance = glassPerformance,
-                onClick = onClose,
-                modifier = Modifier.align(Alignment.CenterEnd).then(controls),
-            )
         }
     }
 }
@@ -838,11 +933,11 @@ private fun writeMuted(context: Context, muted: Boolean) {
 /** How long a card holds before moving on. About the length of a chorus. */
 private const val PAGE_MS = 15_000f
 
-/** The "building" screen shows at least this long, so it reads as a moment rather than a flicker… */
-private const val BUILD_MIN_MS = 1_200L
+/** The intro curtain shows briefly so the opening clip primes smoothly… */
+private const val BUILD_MIN_MS = 650L
 
-/** …and never longer than this, whatever is still being looked up. */
-private const val BUILD_MAX_MS = 2_500L
+/** …and never holds longer than this before transitioning cleanly to the opener. */
+private const val BUILD_MAX_MS = 1_600L
 
 private const val LOOKUPS_AT_ONCE = 3
 private const val PRIME_AFTER_MS = 650L

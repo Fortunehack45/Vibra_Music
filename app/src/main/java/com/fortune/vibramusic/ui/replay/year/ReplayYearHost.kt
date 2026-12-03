@@ -42,7 +42,7 @@ fun ReplayYearHost(year: ReplayYear?, open: Boolean, onClose: () -> Unit) {
     BackHandler(enabled = open && sharing == null, onBack = onClose)
     BackHandler(enabled = sharing != null) { sharing = null }
 
-    // Dimmed backdrop behind the rising/falling modal Replay sheet
+    // Subtle dimmed backdrop behind the rising/falling modal Replay sheet
     AnimatedVisibility(
         visible = open,
         enter = fadeIn(tween(340, easing = SheetEnterEase)),
@@ -51,7 +51,7 @@ fun ReplayYearHost(year: ReplayYear?, open: Boolean, onClose: () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f)),
+                .background(Color.Black.copy(alpha = 0.38f)),
         )
     }
 

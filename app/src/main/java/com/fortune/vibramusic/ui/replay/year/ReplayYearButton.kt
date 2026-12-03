@@ -36,12 +36,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.platform.LocalDensity
@@ -71,8 +74,11 @@ import com.fortune.vibramusic.ui.components.backdrop.highlight.Highlight
 import com.fortune.vibramusic.ui.components.backdrop.shadow.Shadow as BackdropShadow
 import com.fortune.vibramusic.ui.components.isGlassSupported
 import com.fortune.vibramusic.ui.components.liquidGlassButton
-import com.fortune.vibramusic.ui.player.MeshGradientBackground
+import com.fortune.vibramusic.ui.player.MeshPalette
 import com.fortune.vibramusic.ui.player.rememberArtworkColors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * What Home needs to offer the December Replay year section: which year, the
@@ -91,9 +97,9 @@ class ReplayYearBadge(
 
 /**
  * Dedicated Home section hero card for the December Replay experience:
- * a vibrant artwork-sampled mesh gradient card with centered `"Replay your year
- * in music."` typography, Vibra Music corner branding, and a live Liquid Glass
- * `▶ Highlight Reel` pill button.
+ * a smoothly colour-morphing living mesh gradient card with centered
+ * `"Replay your year in music."` typography, Vibra Music corner branding,
+ * and a fixed-width live Liquid Glass `▶ Highlight Reel ⇄ Replay’YY` pill.
  */
 @Composable
 fun ReplayYearHomeCard(
@@ -106,15 +112,25 @@ fun ReplayYearHomeCard(
     val liveGlass = isGlassSupported() && !reduceDynamicBlur
     val cardBackdrop = rememberLayerBackdrop()
     val rawPalette = rememberArtworkColors(badge.artworkUrl)
-    val palette = remember(rawPalette) {
+    val paletteStops = remember(rawPalette) {
         val hsl = FloatArray(3)
-        com.fortune.vibramusic.ui.player.MeshPalette(
+        val userLead = MeshPalette(
             rawPalette.colors.mapIndexed { idx, color ->
                 ColorUtils.colorToHSL(color.toArgb(), hsl)
-                hsl[1] = hsl[1].coerceIn(0.76f, 0.96f)
+                hsl[1] = hsl[1].coerceIn(0.78f, 0.96f)
                 hsl[2] = if (idx % 2 == 0) hsl[2].coerceIn(0.46f, 0.56f) else hsl[2].coerceIn(0.38f, 0.48f)
                 Color(ColorUtils.HSLToColor(hsl))
             },
+        )
+        listOf(
+            // Radiant Replay sunburst gold -> tangerine -> coral
+            MeshPalette(listOf(Color(0xFFF59E0B), Color(0xFFEA580C), Color(0xFFE11D48), Color(0xFFF97316))),
+            // User's own top-artwork vibrant palette
+            userLead,
+            // Deep violet -> vivid magenta -> rose
+            MeshPalette(listOf(Color(0xFF6D28D9), Color(0xFFC026D3), Color(0xFFDB2777), Color(0xFF4F46E5))),
+            // Luminous sapphire -> cyan -> emerald glow
+            MeshPalette(listOf(Color(0xFF0284C7), Color(0xFF2563EB), Color(0xFF0D9488), Color(0xFF38BDF8))),
         )
     }
     val shortYear = (badge.year % 100).toString().padStart(2, '0')
@@ -130,16 +146,15 @@ fun ReplayYearHomeCard(
             .clickable(role = Role.Button, onClick = badge.onOpen)
             .semantics { contentDescription = badge.contentDescription },
     ) {
-        // Capture the mesh gradient + subtle contrast sheen so the Highlight Reel
-        // pill refracts it with real Liquid Glass.
+        // Capture the smoothly colour-cycling mesh + subtle contrast sheen so the
+        // Highlight Reel pill refracts it with real Liquid Glass.
         Box(
             Modifier
                 .fillMaxSize()
                 .then(if (liveGlass) Modifier.layerBackdrop(cardBackdrop) else Modifier),
         ) {
-            MeshGradientBackground(
-                palette = palette,
-                trackKey = "replay-home-${badge.year}-${badge.artworkUrl.orEmpty()}",
+            ReplayHomeLivingMesh(
+                palettes = paletteStops,
                 animated = !reduceMotion,
             )
             Box(
@@ -148,8 +163,8 @@ fun ReplayYearHomeCard(
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Black.copy(alpha = 0.14f),
-                            0.45f to Color.Black.copy(alpha = 0.08f),
-                            1.0f to Color.Black.copy(alpha = 0.24f),
+                            0.45f to Color.Black.copy(alpha = 0.06f),
+                            1.0f to Color.Black.copy(alpha = 0.22f),
                         ),
                     ),
             )
@@ -253,7 +268,7 @@ fun ReplayYearHomeCard(
                     onDrawSurface = {
                         drawRect(color = Color.Black.copy(alpha = 0.16f), size = size)
                     },
-                    backdropScale = if (glassPerformance) 0.5f else 1f,
+                    backdropScale = 0.25f,
                 )
             } else {
                 Modifier
@@ -360,3 +375,82 @@ private fun pillBackOut(x: Float): Float {
     val y = x - 1f
     return 1f + c3 * y * y * y + c1 * y * y
 }
+
+/**
+ * Zero-blur draw-phase mesh that continuously and smoothly cycles the Home
+ * Replay hero card through radiant Replay palettes at 60/120fps with zero
+ * recompositions.
+ */
+@Composable
+private fun ReplayHomeLivingMesh(
+    palettes: List<MeshPalette>,
+    animated: Boolean,
+) {
+    val cycle = remember { Animatable(0f) }
+    LaunchedEffect(animated, palettes.size) {
+        if (!animated || palettes.size < 2) return@LaunchedEffect
+        while (isActive) {
+            cycle.animateTo(
+                targetValue = cycle.value + palettes.size.toFloat(),
+                animationSpec = tween(palettes.size * 5_400, easing = LinearEasing),
+            )
+        }
+    }
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .drawBehind {
+                val n = palettes.size.coerceAtLeast(1)
+                val pos = cycle.value % n
+                val idxA = pos.toInt() % n
+                val idxB = (idxA + 1) % n
+                val frac = pos - pos.toInt()
+                val smoothFrac = frac * frac * (3f - 2f * frac)
+                val palA = palettes[idxA]
+                val palB = palettes[idxB]
+
+                val c0 = lerp(palA.colors[0], palB.colors[0], smoothFrac)
+                val c1 = lerp(palA.colors[1 % palA.colors.size], palB.colors[1 % palB.colors.size], smoothFrac)
+                val c2 = lerp(palA.colors[2 % palA.colors.size], palB.colors[2 % palB.colors.size], smoothFrac)
+                val c3 = lerp(palA.colors[3 % palA.colors.size], palB.colors[3 % palB.colors.size], smoothFrac)
+
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to lerp(c0, Color.Black, 0.14f),
+                        0.55f to lerp(c1, Color.Black, 0.12f),
+                        1f to lerp(c2, Color.Black, 0.22f),
+                    ),
+                )
+
+                val phase = (cycle.value * 2.0 * PI / n).toFloat()
+                val radius = size.maxDimension * 0.76f
+                for (i in 0 until 4) {
+                    val col = when (i) {
+                        0 -> c0
+                        1 -> c1
+                        2 -> c2
+                        else -> c3
+                    }
+                    val cx = (HOME_ANCHOR_X[i] + 0.14f * cos(phase * HOME_SPEED[i] + i * 1.5f)) * size.width
+                    val cy = (HOME_ANCHOR_Y[i] + 0.16f * sin(phase * HOME_SPEED[i] * 0.9f + i * 2.0f)) * size.height
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.00f to col.copy(alpha = 0.88f),
+                            0.32f to col.copy(alpha = 0.58f),
+                            0.64f to col.copy(alpha = 0.18f),
+                            1.00f to Color.Transparent,
+                            center = Offset(cx, cy),
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = Offset(cx, cy),
+                    )
+                }
+            },
+    )
+}
+
+private val HOME_ANCHOR_X = floatArrayOf(0.20f, 0.82f, 0.76f, 0.24f)
+private val HOME_ANCHOR_Y = floatArrayOf(0.22f, 0.28f, 0.82f, 0.76f)
+private val HOME_SPEED = floatArrayOf(1.0f, -0.8f, 0.9f, -1.1f)

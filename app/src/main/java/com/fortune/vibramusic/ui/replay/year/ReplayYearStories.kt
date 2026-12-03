@@ -74,6 +74,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -282,12 +284,11 @@ fun ReplayYearStories(
     val dragOffsetY = remember { Animatable(0f) }
 
     val palette = paletteFor(year, slide)
-    val peekPalette = paletteFor(year, YearSlide.OPENER)
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     Box(Modifier.fillMaxSize()) {
         // Lightweight zero-blur Replay mesh glow reaching all the way behind the system
-        // status bar (y = 0) so the top peek glows smoothly with zero GPU blur overhead.
+        // status bar (y = 0) and smoothly morphing to match the current Replay card's color.
         Box(
             Modifier
                 .fillMaxWidth()
@@ -298,8 +299,8 @@ fun ReplayYearStories(
                 },
         ) {
             ReplayLiquidMesh(
-                palette = peekPalette,
-                animated = false,
+                palette = palette,
+                animated = !reduceMotion,
                 paused = true,
             )
             Box(
@@ -638,86 +639,195 @@ private fun clipOf(
 private val StoryHeroDigits = FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W900))
 
 /**
- * Cinematic editorial launch curtain shown briefly while the opening clip primes:
- * softly crossfading full-bleed top artwork behind a crisp centered Vibra Music
- * starburst + bold `Replay’26` wordmark — zero generic loading spinner or text.
+ * Iconic vertical-stack Replay intro (0:00–0:02.6) built from the user's own
+ * top listened album covers:
+ *   1. Album Cover 1 (full-width wide landscape crop)
+ *   2. Giant bold white century digits ("20") directly over the living gradient
+ *   3. Three thin horizontal high-contrast B&W film strips of Album Cover 2,
+ *      each offset sideways for crisp editorial motion
+ *   4. Giant bold white year digits ("26", auto-updating every December)
+ *   5. Album Cover 3 (large full-width portrait crop)
+ * Slides briskly upward from the bottom edge with fast ease-out, holds briefly
+ * filling the screen, then accelerates cleanly upward out of frame straight into
+ * the Opener card.
  */
 @Composable
 private fun ReplayIntroCurtain(year: ReplayYear) {
     val clock = remember { Animatable(0f) }
-    val shortYear = (year.year % 100).toString().padStart(2, '0')
+    val yearStr = year.year.toString().padStart(4, '0')
+    val topDigits = yearStr.take(2)
+    val bottomDigits = yearStr.takeLast(2)
     val art = remember(year) {
-        (year.data.summary.artists.mapNotNull { it.artworkUrl } +
-            year.data.summary.songs.mapNotNull { it.song.thumbnailUrl })
-            .distinct()
-            .take(3)
+        val summary = year.data.summary
+        val pool = (
+            summary.albums.mapNotNull { it.artworkUrl } +
+                summary.songs.mapNotNull { it.song.thumbnailUrl } +
+                summary.artists.mapNotNull { it.artworkUrl }
+            ).distinct()
+        if (pool.isEmpty()) emptyList()
+        else List(3) { i -> pool[i % pool.size] }
     }
-    LaunchedEffect(Unit) {
-        clock.animateTo(1f, tween(BUILD_MAX_MS.toInt(), easing = LinearEasing))
-    }
-    val slideClock = remember { SlideClock({ clock.value * BUILD_MAX_MS }, reduceMotion = false) }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        art.forEachIndexed { idx, url ->
-            val slotMs = 540L
-            val slotStart = idx * slotMs
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val t = slideClock.elapsed()
-                        val fin = easeOutCubic(window(t, slotStart - 120L, 260L))
-                        val fout = if (idx == art.lastIndex) 0f else easeOutCubic(window(t, slotStart + slotMs - 100L, 260L))
-                        alpha = (fin * (1f - fout) * 0.44f).coerceIn(0f, 1f)
-                        val s = 1.04f + 0.08f * easeOutCubic(window(t, slotStart, slotMs + 260L))
-                        scaleX = s
-                        scaleY = s
-                    },
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.28f),
-                        0.5f to Color.Black.copy(alpha = 0.16f),
-                        1.0f to Color.Black.copy(alpha = 0.42f),
-                    ),
-                ),
+    val bwFilter = remember {
+        val sat = ColorMatrix().apply { setToSaturation(0f) }
+        val contrast = 1.32f
+        val offset = -0.14f * 255f
+        val con = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, offset,
+                0f, contrast, 0f, 0f, offset,
+                0f, 0f, contrast, 0f, offset,
+                0f, 0f, 0f, 1f, 0f,
+            ),
         )
+        sat.timesAssign(con)
+        ColorFilter.colorMatrix(sat)
+    }
+
+    LaunchedEffect(Unit) {
+        clock.animateTo(INTRO_STACK_MS.toFloat(), tween(INTRO_STACK_MS.toInt(), easing = LinearEasing))
+    }
+
+    val digitStyle = TextStyle(
+        fontFamily = StoryHeroDigits,
+        fontSize = 148.sp,
+        lineHeight = 148.sp,
+        fontWeight = FontWeight.W900,
+        letterSpacing = (-6).sp,
+        color = Color.White,
+    )
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds(),
+    ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.graphicsLayer {
-                val p = easeOutExpo(window(slideClock.elapsed(), 0L, 540L))
-                alpha = p
-                val s = 0.92f + 0.08f * p
-                scaleX = s
-                scaleY = s
-                translationY = 14.dp.toPx() * (1f - p)
-            },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val t = clock.value
+                    // Whole stack accelerates smoothly upward out the top (1,820ms .. 2,600ms)
+                    val exitP = window(t, 1_820L, 780L)
+                    val exitEase = exitP * exitP * exitP
+                    translationY = -size.height * 1.18f * exitEase
+                },
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_logo),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(34.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Replay\u2019$shortYear",
-                style = TextStyle(
-                    fontFamily = StoryHeroDigits,
-                    fontSize = 54.sp,
-                    lineHeight = 56.sp,
-                    fontWeight = FontWeight.W900,
-                    letterSpacing = (-2.0).sp,
-                    color = Color.White,
-                ),
-            )
+            // Tile 1: Album Cover 1 (wide landscape crop)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1.12f)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        val p = easeOutExpo(window(clock.value, 220L, 620L))
+                        translationY = size.height * 4.2f * (1f - p)
+                        alpha = (p * 3f).coerceIn(0f, 1f)
+                    },
+            ) {
+                art.getOrNull(0)?.let { url ->
+                    AsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            // Tile 2: Giant bold white "20" on the living gradient
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.95f)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        val p = easeOutExpo(window(clock.value, 310L, 620L))
+                        translationY = size.height * 4.0f * (1f - p)
+                        alpha = (p * 3f).coerceIn(0f, 1f)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = topDigits, style = digitStyle, maxLines = 1, softWrap = false)
+            }
+
+            // Tile 3: Three thin horizontal high-contrast B&W strips of Album Cover 2
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.84f)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        val p = easeOutExpo(window(clock.value, 400L, 620L))
+                        translationY = size.height * 3.8f * (1f - p)
+                        alpha = (p * 3f).coerceIn(0f, 1f)
+                    },
+            ) {
+                val stripOffsets = floatArrayOf(-18f, 20f, -12f)
+                repeat(3) { stripIdx ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clipToBounds(),
+                    ) {
+                        art.getOrNull(1)?.let { url ->
+                            AsyncImage(
+                                model = url,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = bwFilter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val drift = (clock.value / INTRO_STACK_MS.toFloat()).coerceIn(0f, 1f)
+                                        val dir = if (stripIdx % 2 == 0) 1f else -1f
+                                        translationX = stripOffsets[stripIdx].dp.toPx() + 14.dp.toPx() * dir * drift
+                                        scaleX = 1.24f
+                                        scaleY = 1.24f
+                                    },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Tile 4: Giant bold white "26" on the living gradient
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.95f)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        val p = easeOutExpo(window(clock.value, 490L, 620L))
+                        translationY = size.height * 3.4f * (1f - p)
+                        alpha = (p * 3f).coerceIn(0f, 1f)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = bottomDigits, style = digitStyle, maxLines = 1, softWrap = false)
+            }
+
+            // Tile 5: Album Cover 3 (large portrait crop filling the bottom of the column)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1.48f)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        val p = easeOutExpo(window(clock.value, 580L, 640L))
+                        translationY = size.height * 2.4f * (1f - p)
+                        alpha = (p * 3f).coerceIn(0f, 1f)
+                    },
+            ) {
+                art.getOrNull(2)?.let { url ->
+                    AsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
         }
     }
 }
@@ -1073,11 +1183,14 @@ private fun writeMuted(context: Context, muted: Boolean) {
 /** How long a card holds before moving on. About the length of a chorus. */
 private const val PAGE_MS = 15_000f
 
-/** The intro curtain shows briefly so the opening clip primes smoothly… */
-private const val BUILD_MIN_MS = 650L
+/** Duration of the vertical-stack intro choreography before transitioning into the opener. */
+private const val INTRO_STACK_MS = 2_650L
+
+/** The intro stack plays through its full vertical sweep while the opening clip primes… */
+private const val BUILD_MIN_MS = 2_550L
 
 /** …and never holds longer than this before transitioning cleanly to the opener. */
-private const val BUILD_MAX_MS = 1_600L
+private const val BUILD_MAX_MS = 2_800L
 
 private const val LOOKUPS_AT_ONCE = 3
 private const val PRIME_AFTER_MS = 650L

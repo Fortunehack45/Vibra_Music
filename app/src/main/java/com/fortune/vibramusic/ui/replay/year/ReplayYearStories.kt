@@ -35,6 +35,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -696,33 +697,45 @@ private fun ReplayIntroCurtain(year: ReplayYear) {
         color = Color.White,
     )
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .clipToBounds(),
     ) {
+        val reelHeight = maxHeight * 1.18f
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(reelHeight)
                 .graphicsLayer {
                     val t = clock.value
-                    // Whole stack accelerates smoothly upward out the top (1,820ms .. 2,600ms)
-                    val exitP = window(t, 1_820L, 780L)
-                    val exitEase = exitP * exitP * exitP
-                    translationY = -size.height * 1.18f * exitEase
+                    val vh = size.height / 1.18f
+                    val restY = -vh * 0.14f
+                    val driftEndY = -vh * 0.17f
+                    translationY = when {
+                        t < 240f -> vh + 24f
+                        t < 1_160f -> {
+                            val p = easeOutExpo(window(t, 240L, 920L))
+                            vh + (restY - vh) * p
+                        }
+                        t < 1_780f -> {
+                            val p = window(t, 1_160L, 620L)
+                            restY + (driftEndY - restY) * p
+                        }
+                        else -> {
+                            val p = window(t, 1_780L, 840L)
+                            val e = p * p * p * p
+                            driftEndY + (-size.height - 40f - driftEndY) * e
+                        }
+                    }
                 },
         ) {
             // Tile 1: Album Cover 1 (wide landscape crop)
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1.12f)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        val p = easeOutExpo(window(clock.value, 220L, 620L))
-                        translationY = size.height * 4.2f * (1f - p)
-                        alpha = (p * 3f).coerceIn(0f, 1f)
-                    },
+                    .weight(1.18f)
+                    .clipToBounds(),
             ) {
                 art.getOrNull(0)?.let { url ->
                     AsyncImage(
@@ -734,35 +747,30 @@ private fun ReplayIntroCurtain(year: ReplayYear) {
                 }
             }
 
-            // Tile 2: Giant bold white "20" on the living gradient
+            // Tile 2: Giant full-width bold white "20" flush against adjacent seams
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.95f)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        val p = easeOutExpo(window(clock.value, 310L, 620L))
-                        translationY = size.height * 4.0f * (1f - p)
-                        alpha = (p * 3f).coerceIn(0f, 1f)
-                    },
+                    .weight(0.98f)
+                    .clipToBounds(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = topDigits, style = digitStyle, maxLines = 1, softWrap = false)
+                Text(
+                    text = topDigits,
+                    style = digitStyle.copy(fontSize = 186.sp, lineHeight = 186.sp, letterSpacing = (-8).sp),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
 
-            // Tile 3: Three thin horizontal high-contrast B&W strips of Album Cover 2
+            // Tile 3: Three thin horizontal high-contrast B&W film strips of Album Cover 2
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.84f)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        val p = easeOutExpo(window(clock.value, 400L, 620L))
-                        translationY = size.height * 3.8f * (1f - p)
-                        alpha = (p * 3f).coerceIn(0f, 1f)
-                    },
+                    .weight(0.78f)
+                    .clipToBounds(),
             ) {
-                val stripOffsets = floatArrayOf(-18f, 20f, -12f)
+                val stripOffsets = floatArrayOf(-22f, 20f, -12f)
                 repeat(3) { stripIdx ->
                     Box(
                         Modifier
@@ -781,9 +789,9 @@ private fun ReplayIntroCurtain(year: ReplayYear) {
                                     .graphicsLayer {
                                         val drift = (clock.value / INTRO_STACK_MS.toFloat()).coerceIn(0f, 1f)
                                         val dir = if (stripIdx % 2 == 0) 1f else -1f
-                                        translationX = stripOffsets[stripIdx].dp.toPx() + 14.dp.toPx() * dir * drift
-                                        scaleX = 1.24f
-                                        scaleY = 1.24f
+                                        translationX = stripOffsets[stripIdx].dp.toPx() + 10.dp.toPx() * dir * drift
+                                        scaleX = 1.26f
+                                        scaleY = 1.26f
                                     },
                             )
                         }
@@ -791,33 +799,28 @@ private fun ReplayIntroCurtain(year: ReplayYear) {
                 }
             }
 
-            // Tile 4: Giant bold white "26" on the living gradient
+            // Tile 4: Giant full-width bold white "26" flush against adjacent seams
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.95f)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        val p = easeOutExpo(window(clock.value, 490L, 620L))
-                        translationY = size.height * 3.4f * (1f - p)
-                        alpha = (p * 3f).coerceIn(0f, 1f)
-                    },
+                    .weight(0.98f)
+                    .clipToBounds(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = bottomDigits, style = digitStyle, maxLines = 1, softWrap = false)
+                Text(
+                    text = bottomDigits,
+                    style = digitStyle.copy(fontSize = 186.sp, lineHeight = 186.sp, letterSpacing = (-8).sp),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
 
             // Tile 5: Album Cover 3 (large portrait crop filling the bottom of the column)
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1.48f)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        val p = easeOutExpo(window(clock.value, 580L, 640L))
-                        translationY = size.height * 2.4f * (1f - p)
-                        alpha = (p * 3f).coerceIn(0f, 1f)
-                    },
+                    .weight(1.95f)
+                    .clipToBounds(),
             ) {
                 art.getOrNull(2)?.let { url ->
                     AsyncImage(

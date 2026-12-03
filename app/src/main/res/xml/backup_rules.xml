@@ -52,6 +52,7 @@
     <exclude domain="sharedpref" path="bitchord_party_secret_plain.xml" />
     <exclude domain="sharedpref" path="bitchord_listen_together.xml" />
     <!-- Drive backup: the account grant belongs to this phone (see DriveBackup). -->
+    <exclude domain="sharedpref" path="vibramusic_drive_backup.xml" />
     <exclude domain="sharedpref" path="vibra_drive_backup.xml" />
     <exclude domain="sharedpref" path="siren_drive_backup.xml" />
     <exclude domain="sharedpref" path="bitchord_drive_backup.xml" />

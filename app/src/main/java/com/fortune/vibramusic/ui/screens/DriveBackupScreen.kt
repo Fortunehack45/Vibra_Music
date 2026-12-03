@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -252,6 +253,11 @@ fun DriveBackupScreen(
             }
         }
 
+        var screenActive by remember { mutableStateOf(true) }
+        DisposableEffect(Unit) {
+            onDispose { screenActive = false }
+        }
+
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
             PrimaryButton(
                 text = stringResource(R.string.drive_sync_now),
@@ -261,7 +267,9 @@ fun DriveBackupScreen(
                     if (settings.needsSignIn) {
                         signIn { DriveBackup.syncNow(context) }
                     } else {
-                        DriveBackup.syncNow(context)
+                        DriveBackup.syncNow(context) {
+                            if (screenActive) signIn { DriveBackup.syncNow(context) }
+                        }
                     }
                 },
             )

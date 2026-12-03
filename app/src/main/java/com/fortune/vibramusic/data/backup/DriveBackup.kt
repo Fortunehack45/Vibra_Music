@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -378,13 +379,17 @@ object DriveBackup {
     // ---- Running ------------------------------------------------------------
 
     /** Syncs now, on this object's scope so leaving the screen doesn't stop it. */
-    fun syncNow(context: Context) {
+    fun syncNow(context: Context, onNeedsSignIn: (() -> Unit)? = null) {
         val app = context.applicationContext
         scope.launch {
             _result.value = when (val outcome = runSync(app, push = true)) {
                 is RunOutcome.Done -> Result.Synced(outcome.uploaded, outcome.downloaded)
                 is RunOutcome.Failed -> Result.Failed(outcome.message, restoring = false)
-                RunOutcome.Busy, RunOutcome.NeedsSignIn, RunOutcome.NotReady -> null
+                RunOutcome.NeedsSignIn -> {
+                    onNeedsSignIn?.let { withContext(Dispatchers.Main) { it() } }
+                    null
+                }
+                RunOutcome.Busy, RunOutcome.NotReady -> null
             }
         }
     }

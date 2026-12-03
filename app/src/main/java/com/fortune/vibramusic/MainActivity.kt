@@ -75,6 +75,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -114,6 +115,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
@@ -313,6 +316,8 @@ import com.fortune.vibramusic.ui.replay.ReplayShareSheet
 import com.fortune.vibramusic.ui.replay.ReplayStories
 import com.fortune.vibramusic.ui.replay.ReplayStoryPage
 import com.fortune.vibramusic.ui.replay.rememberReplayState
+import com.fortune.vibramusic.ui.replay.year.ReplayYearHost
+import com.fortune.vibramusic.ui.replay.year.rememberReplayYear
 import com.fortune.vibramusic.ui.theme.VibraMusicTheme
 import com.fortune.vibramusic.ui.theme.rememberArtworkPalette
 import com.fortune.vibramusic.ui.theme.SystemBarIcons
@@ -566,6 +571,7 @@ private fun VibraMusicApp(
     var showReplayShare by remember { mutableStateOf(false) }
     /** Which story card the share sheet is for, or null for the whole Replay. */
     var replaySharePage by remember { mutableStateOf<ReplayStoryPage?>(null) }
+    var showReplayYear by rememberSaveable { mutableStateOf(false) }
     var showAccountScrobbling by remember { mutableStateOf(false) }
     var showSources by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
@@ -2189,6 +2195,16 @@ private fun VibraMusicApp(
     val replayCards = remember(replay.summary) {
         replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()
     }
+    val inHomeTab = selectedTab == TAB_HOME && detail == null && podcastShowState == null &&
+        selectedMoodGenre == null && !showSettings && !showReplay && !showHistory &&
+        !showSpotifyLibrary && !showDiscord && libraryShowAll == null
+    val replayYear = rememberReplayYear(inHomeTab || showReplayYear)
+    val openReplayYear: () -> Unit = {
+        if (replayYear != null) {
+            if (controller?.isPlaying == true) controller?.pause()
+            showReplayYear = true
+        }
+    }
 
     // ---- The track in the player ----
     // Whatever started this track knew its title and its artwork, but rarely
@@ -3763,6 +3779,41 @@ private fun VibraMusicApp(
                                 ?.avatar
                                 ?: googleAccounts.firstOrNull()?.profiles?.firstOrNull { !it.avatar.isNullOrBlank() }?.avatar
 
+                            if (inHomeTab && replayYear != null) {
+                                val replayYearDesc = stringResource(R.string.replay_year_open, replayYear.year)
+                                val chipContentColor = if (glassActive) glassContentColor() else MaterialTheme.colorScheme.primary
+                                val chipBgColor = if (glassActive) {
+                                    glassContentColor().copy(alpha = 0.14f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .padding(end = 6.dp)
+                                        .clip(CircleShape)
+                                        .background(chipBgColor)
+                                        .clickable(onClick = openReplayYear)
+                                        .semantics { contentDescription = replayYearDesc }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = chipContentColor,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = replayYear.year.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = chipContentColor,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
                             val inLibraryTab = !showHistory && !showSpotifyLibrary && !showReplay && !showDiscord && libraryShowAll == null &&
                                 detail == null && selectedTab == TAB_LIBRARY
 
@@ -4046,6 +4097,13 @@ private fun VibraMusicApp(
                 }
             }
         }
+
+        // ---- Replay year story ----
+        ReplayYearHost(
+            year = replayYear,
+            open = showReplayYear,
+            onClose = { showReplayYear = false },
+        )
 
         // ---- Album / playlist detail ----
         // ---- Long-press track actions ----

@@ -1776,48 +1776,82 @@ class PlaybackService : MediaLibraryService() {
                     trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
                 }
             },
-            // Dynamically route filters based on crossfade handoff state:
-            // Before handoff (progress < 0.5), player owns activeFilter (outgoing) and spare owns spareFilter (incoming).
-            // After handoff (progress >= 0.5), spare owns spareFilter (outgoing) and player owns activeFilter (incoming).
             filters = object : TransitionFilters {
-                private fun outFilter(): TransitionFilterProcessor =
-                    if (crossfade?.isHandedOff == true) spareFilter else activeFilter
-
-                private fun inFilter(): TransitionFilterProcessor =
-                    if (crossfade?.isHandedOff == true) activeFilter else spareFilter
-
                 override fun incoming(lowPassHz: Float, highPassHz: Float) =
-                    inFilter().setCutoffs(lowPassHz, highPassHz)
+                    activeFilter.setCutoffs(lowPassHz, highPassHz)
 
                 override fun outgoing(lowPassHz: Float, highPassHz: Float) =
-                    outFilter().setCutoffs(lowPassHz, highPassHz)
+                    spareFilter.setCutoffs(lowPassHz, highPassHz)
 
-                override fun incomingEq(bassDb: Float, midDb: Float, trebleDb: Float) =
-                    inFilter().setEq(bassDb, midDb, trebleDb)
+                override fun incomingLeadMs(): Long = activeFilter.leadUs / 1000
 
-                override fun outgoingEq(bassDb: Float, midDb: Float, trebleDb: Float) =
-                    outFilter().setEq(bassDb, midDb, trebleDb)
+                override fun outgoingLeadMs(): Long = spareFilter.leadUs / 1000
 
-                override fun outgoingEffect(type: com.fortune.vibramusic.playback.mix.EffectType?, wet: Float, echoBeats: Float?, bpm: Float) =
-                    outFilter().setEffect(type, wet, echoBeats, bpm)
+                override fun incomingEcho(delaySeconds: Float, send: Float, dry: Float) =
+                    activeFilter.setEcho(delaySeconds, send, dry)
 
-                override fun incomingEffect(type: com.fortune.vibramusic.playback.mix.EffectType?, wet: Float, echoBeats: Float?, bpm: Float) =
-                    inFilter().setEffect(type, wet, echoBeats, bpm)
+                override fun outgoingEcho(delaySeconds: Float, send: Float, dry: Float) =
+                    spareFilter.setEcho(delaySeconds, send, dry)
+
+                override fun parkEchoes() {
+                    transitionFilterA.parkEcho()
+                    transitionFilterB.parkEcho()
+                }
             },
             analysisRunningFor = { item -> trackAnalyzer.isAnalysing(item.mediaId) },
-            onArmIncoming = { item ->
-                spareLoudness().track(item.mediaId, nextMediaId = null)
+            onArmIncoming = { item, nextId ->
+                spareLoudness().track(item.mediaId, nextId)
                 player?.let(::warmLoudnessFigures)
             },
-            versionSwapActive = { versionSwapJob?.isActive == true },
-            trackVolumeFor = ::trackVolumeFor,
+            onArmAutoMixIncoming = ::prefetchAutoMixIncoming,
             onBlendHeadroom = { trim ->
                 loudnessA.setBlendTrim(trim)
                 loudnessB.setBlendTrim(trim)
             },
-            onFadeFinished = { pointLoudnessAtCurrentTrack() },
-            onArmAutoMixIncoming = ::prefetchAutoMixIncoming,
+            versionSwapActive = { versionSwapJob?.isActive == true },
+            nextStreamReady = { item ->
+                !MusicOnlyPlayback.wants(item) &&
+                    (!DirectSourceGate.isActive() || DirectSourceGate.isStreamReady(item))
+            },
+            mixWaveform = { item, durationMs, from, to, bins ->
+                item.localConfiguration?.uri?.let { uri ->
+                    trackAnalyzer.mixWaveform(item.mediaId, uri, durationMs / 1000.0, from, to, bins)
+                }
+            },
+            loopPortOf = { target ->
+                when {
+                    target === player -> activeFilter.loop
+                    target === spare -> spareFilter.loop
+                    else -> null
+                }
+            },
+            loopRegion = { item, durationMs, from, to, rate ->
+                item.localConfiguration?.uri?.let { uri ->
+                    trackAnalyzer.loopRegion(item.mediaId, uri, durationMs / 1000.0, from, to, rate)
+                }
+            },
+            syncedLines = ::loopMixLyrics,
+            loudnessGain = ::loudnessGainFor,
+            onMixPositionJump = { wrapped -> (mediaSession?.player as? SessionPlayer)?.announceMixPosition(wrapped) },
         )
+
+    private suspend fun loopMixLyrics(item: MediaItem, durationMs: Long): List<LyricLine>? {
+        if (!AppSettings.syncedLyrics.value) return null
+        val song = item.toSong()
+        return kotlinx.coroutines.withTimeoutOrNull(LOOP_MIX_LYRICS_TIMEOUT_MS) {
+            song.localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
+                ?.takeIf(EmbeddedLyrics::isSynced)
+                ?: LyricsRepository.lyrics(
+                    videoId = song.videoId,
+                    title = song.title,
+                    artist = song.artist,
+                    durationMs = durationMs,
+                    album = song.albumName,
+                    sources = AppSettings.lyricsSources.value,
+                    order = AppSettings.lyricsSourceOrder.value,
+                )?.lines
+        }
+    }
 
     /** Favorite and Shuffle: the only actions shown on the phone notification. */
     private fun notificationButtons(): List<CommandButton> {
@@ -2362,19 +2396,6 @@ class PlaybackService : MediaLibraryService() {
                 val inHp = prof.incomingHighPass?.evaluate(p) ?: TransitionFilterProcessor.OFF_HZ
                 filterA.setCutoffs(outLp, outHp)
                 filterB.setCutoffs(inLp, inHp)
-
-                val outBass = prof.outgoingEqBands[com.fortune.vibramusic.playback.audio.AutomationCurve.PARAM_BASS_OUT]?.evaluate(p) ?: 0f
-                val outMid = prof.outgoingEqBands[com.fortune.vibramusic.playback.audio.AutomationCurve.PARAM_MID_OUT]?.evaluate(p) ?: 0f
-                val outTreble = prof.outgoingEqBands[com.fortune.vibramusic.playback.audio.AutomationCurve.PARAM_TREBLE_OUT]?.evaluate(p) ?: 0f
-                val inBass = prof.incomingEqBands[com.fortune.vibramusic.playback.audio.AutomationCurve.PARAM_BASS_IN]?.evaluate(p) ?: 0f
-                val inMid = prof.incomingEqBands[com.fortune.vibramusic.playback.audio.AutomationCurve.PARAM_MID_IN]?.evaluate(p) ?: 0f
-                val inTreble = prof.incomingEqBands[com.fortune.vibramusic.playback.audio.AutomationCurve.PARAM_TREBLE_IN]?.evaluate(p) ?: 0f
-                filterA.setEq(outBass, outMid, outTreble)
-                filterB.setEq(inBass, inMid, inTreble)
-
-                // Ride Spatial Effects (Echo & Reverb) in real time
-                val fxWet = prof.effectsCurve?.evaluate(p) ?: 0f
-                filterA.setEffect(prof.effectsType, fxWet, prof.echoBeats, analysisA.bpm.toFloat())
 
                 AppSettings.transitionPreviewProgress.value = p
                 delay(30L)
@@ -7328,7 +7349,7 @@ class PlaybackService : MediaLibraryService() {
         override fun seekTo(positionMs: Long) {
             if (locked()) return
             onAutoMixInterruptingIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             super.seekTo(positionMs)
         }
 
@@ -7347,7 +7368,7 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToPrevious() {
             if (locked()) return
             onAutoMixInterruptingIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             super.seekToPrevious()
         }
 
@@ -7366,7 +7387,7 @@ class PlaybackService : MediaLibraryService() {
         override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
             if (locked()) return
             onAutoMixInterruptingIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             super.setMediaItems(mediaItems, resetPosition)
         }
 
@@ -7377,7 +7398,7 @@ class PlaybackService : MediaLibraryService() {
         ) {
             if (locked()) return
             onAutoMixInterruptingIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             super.setMediaItems(mediaItems, startIndex, startPositionMs)
         }
 
@@ -7453,7 +7474,7 @@ class PlaybackService : MediaLibraryService() {
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
             if (locked()) return
             onUserIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             if (mediaItemIndex !in 0 until wrappedPlayer.mediaItemCount) return
             val skipped = skippedByQueueJump(currentMediaItemIndex, mediaItemIndex)
             if (skipped == null) {
@@ -7499,14 +7520,14 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToPreviousMediaItem() {
             if (locked()) return
             onUserIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             wrappedPlayer.seekToPrevious()
         }
 
         override fun seekToNextMediaItem() {
             if (locked()) return
             onAutoMixInterruptingIntent()
-            crossfade.cancel()
+            crossfade.onSkipRequested()
             wrappedPlayer.seekToNextMediaItem()
         }
 
@@ -7515,6 +7536,52 @@ class PlaybackService : MediaLibraryService() {
             onAutoMixInterruptingIntent()
             crossfade.onSkipRequested()
             wrappedPlayer.seekToNext()
+        }
+
+        private val sessionListeners = java.util.concurrent.CopyOnWriteArraySet<Player.Listener>()
+
+        override fun addListener(listener: Player.Listener) {
+            sessionListeners.add(listener)
+            super.addListener(listener)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            sessionListeners.remove(listener)
+            super.removeListener(listener)
+        }
+
+        override fun getCurrentPosition(): Long =
+            crossfade.loopPositionMs() ?: super.getCurrentPosition()
+
+        override fun getContentPosition(): Long =
+            crossfade.loopPositionMs() ?: super.getContentPosition()
+
+        private var lastMixPositionMs = C.TIME_UNSET
+
+        /**
+         * Re-anchors controllers on the loop mix's playhead so seek bars and
+         * synced lyrics follow loop wraps and tempo ramps smoothly.
+         */
+        fun announceMixPosition(wrapped: Boolean) {
+            val now = currentPosition
+            val before = if (wrapped && lastMixPositionMs != C.TIME_UNSET) lastMixPositionMs else (now - 1).coerceAtLeast(0L)
+            lastMixPositionMs = now
+            fun info(position: Long) = Player.PositionInfo(
+                null,
+                currentMediaItemIndex,
+                currentMediaItem,
+                null,
+                currentPeriodIndex,
+                position,
+                position,
+                C.INDEX_UNSET,
+                C.INDEX_UNSET,
+            )
+            val old = info(before)
+            val new = info(now)
+            sessionListeners.forEach { it.onPositionDiscontinuity(old, new, Player.DISCONTINUITY_REASON_INTERNAL) }
+            val events = Player.Events(androidx.media3.common.FlagSet.Builder().add(Player.EVENT_POSITION_DISCONTINUITY).build())
+            sessionListeners.forEach { it.onEvents(this, events) }
         }
     }
 
@@ -8531,6 +8598,9 @@ class PlaybackService : MediaLibraryService() {
 
         /** Shortest gap "skip silence" is allowed to touch. */
         const val MIN_SILENCE_US = 1_000_000L
+
+        /** How long the loop mix waits for synced lyrics before planning on the vocal mask. */
+        const val LOOP_MIX_LYRICS_TIMEOUT_MS = 10_000L
 
         /** Rolling forward buffer window so skipped tracks do not pre-download the entire song. */
         const val FAR_BUFFER_MS = 60 * 1000

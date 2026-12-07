@@ -1818,7 +1818,7 @@ private fun VibraMusicApp(
                         val announcement = resolution.announcement
                         Toast.makeText(context, announcement, Toast.LENGTH_SHORT).show()
                         (context as? Activity)?.window?.decorView?.announceForAccessibility(announcement)
-                        AppSettings.setSongTransitionsEnabled(true)
+                        AppSettings.setSmartFadeEnabled(true)
                         scope.launch {
                             val results = runCatching { YtMusicRepository.search(resolution.query, SearchFilter.SONGS).getOrNull() }.getOrNull()
                             val topTrack = results?.filterIsInstance<SearchResult.Track>()?.firstOrNull()?.song
@@ -3860,6 +3860,11 @@ private fun VibraMusicApp(
                     }
                 }
 
+                val miniArtwork = com.fortune.vibramusic.ui.player.rememberMiniAutoMixArtwork(
+                    player.song,
+                    player.queue,
+                    player.queueIndex,
+                )
                 if (glassActive) {
                     Column(
                         modifier = Modifier
@@ -3891,6 +3896,7 @@ private fun VibraMusicApp(
                             onBlockedControl = showHostOnlyNotice,
                             dock = playerDock,
                             modifier = Modifier.fillMaxWidth(),
+                            autoMixArtwork = miniArtwork,
                         )
                     }
                 } else {
@@ -3928,6 +3934,7 @@ private fun VibraMusicApp(
                                 controlsLocked = controlsLocked,
                                 onBlockedControl = showHostOnlyNotice,
                                 modifier = Modifier.fillMaxWidth(),
+                                autoMixArtwork = miniArtwork,
                             )
                             Spacer(Modifier.height(8.dp))
                         }
@@ -4641,13 +4648,13 @@ private fun VibraMusicApp(
                             scope.launch { Downloads.deleteCollection(context, id) }
                         }
                     },
-                    isMixEnabled = target.browseId?.let { id -> LocalPlaylistsStore.isMixEnabled(id) && AppSettings.songTransitions.value.enabled } ?: false,
+                    isMixEnabled = target.browseId?.let { id -> LocalPlaylistsStore.isMixEnabled(id) && AppSettings.smartFadeEnabled.value } ?: false,
                     onToggleMix = target.browseId?.takeIf { target.type != BrowseType.ARTIST }?.let { id ->
                         {
-                            val current = LocalPlaylistsStore.isMixEnabled(id) && AppSettings.songTransitions.value.enabled
+                            val current = LocalPlaylistsStore.isMixEnabled(id) && AppSettings.smartFadeEnabled.value
                             val next = !current
                             LocalPlaylistsStore.setMixEnabled(id, next)
-                            AppSettings.setSongTransitionsEnabled(next)
+                            AppSettings.setSmartFadeEnabled(next)
                             if (next && target.songs.size > 1) {
                                 val analysisStore = com.fortune.vibramusic.playback.smart.AnalysisStore { context.filesDir }
                                 LocalPlaylistsStore.reconcileTransitions(id, target.songs) { s ->

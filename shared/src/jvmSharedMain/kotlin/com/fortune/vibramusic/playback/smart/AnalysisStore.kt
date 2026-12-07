@@ -1,4 +1,4 @@
-﻿package com.fortune.vibramusic.playback.smart
+package com.fortune.vibramusic.playback.smart
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -7,6 +7,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /**
  * Analysis results kept on disk, so a track is measured once and stays measured.
@@ -42,7 +43,7 @@ import java.util.concurrent.ConcurrentHashMap
  * milliseconds: they are the bulk of the payload and nothing downstream can
  * tell the difference.
  */
-open class AnalysisStore(
+class AnalysisStore(
     /**
      * Where analyses are kept, resolved lazily.
      *
@@ -52,7 +53,7 @@ open class AnalysisStore(
      * problem and no such type, so both now pass a directory and the laziness
      * stays where it was.
      */
-    private val directoryOf: () -> java.io.File = { File(System.getProperty("java.io.tmpdir"), "vibra_analyses") },
+    private val directoryOf: () -> java.io.File,
 ) {
 
     /**
@@ -76,7 +77,7 @@ open class AnalysisStore(
     }
 
     /** Reads [trackId]'s stored analysis, or null when there isn't one. */
-    open fun load(trackId: String): TrackAnalysis? {
+    fun load(trackId: String): TrackAnalysis? {
         if (trackId.isBlank()) return null
         if (known[trackId] == false) return null
         val file = File(directory, fileNameFor(trackId))
@@ -103,12 +104,25 @@ open class AnalysisStore(
             .getOrNull()
     }
 
+    fun allTrackIds(): List<String> = runCatching {
+        directory.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".json") }
+            ?.map { it.name.removeSuffix(".json") }
+            ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    fun delete(trackId: String) {
+        if (trackId.isBlank()) return
+        runCatching { File(directory, fileNameFor(trackId)).delete() }
+        known[trackId] = false
+    }
+
     /**
      * Stores [analysis]. Silently does nothing for a result with no usable
      * tempo: a failure is cheap to rediscover and worth rediscovering, since
      * the reason for it is usually missing bytes rather than the track itself.
      */
-    open fun save(trackId: String, analysis: TrackAnalysis) {
+    fun save(trackId: String, analysis: TrackAnalysis) {
         if (trackId.isBlank() || !analysis.isUsable) return
         runCatching {
             directory.mkdirs()
@@ -162,23 +176,6 @@ open class AnalysisStore(
             .forEach { it.delete() }
     }
 
-    /** Returns all track IDs currently persisted in the store. */
-    fun allTrackIds(): List<String> {
-        return runCatching {
-            directory.listFiles()?.mapNotNull { f ->
-                if (f.isFile && f.extension == "json") f.nameWithoutExtension else null
-            }.orEmpty()
-        }.getOrDefault(emptyList())
-    }
-
-    /** Deletes the stored analysis for [trackId]. */
-    fun delete(trackId: String): Boolean {
-        if (trackId.isBlank()) return false
-        known.remove(trackId)
-        val file = File(directory, fileNameFor(trackId))
-        return if (file.exists()) file.delete() else false
-    }
-
     /** Hashed rather than used raw: a track id is not guaranteed to be a legal filename. */
     private fun fileNameFor(trackId: String): String = "${trackId.hashCode().toUInt()}_${trackId.length}.json"
 
@@ -215,6 +212,10 @@ open class AnalysisStore(
         val lowEnergyCurve: List<StoredEnergy> = emptyList(),
         val vocalActivityMask: List<Double> = emptyList(),
         val vocalProbability: Double = 0.0,
+        val headBeats: StoredBeats? = null,
+        val tailBeats: StoredBeats? = null,
+        val vocalWindows: List<StoredCurve> = emptyList(),
+        val levelWindows: List<StoredCurve> = emptyList(),
     ) {
         fun toAnalysis(trackId: String) = TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
@@ -241,6 +242,10 @@ open class AnalysisStore(
             lowEnergyCurve = lowEnergyCurve.map { it.toSample() },
             vocalActivityMask = vocalActivityMask,
             vocalProbability = vocalProbability,
+            headBeats = headBeats?.toSide(),
+            tailBeats = tailBeats?.toSide(),
+            vocalWindows = vocalWindows.map { it.toWindow() },
+            levelWindows = levelWindows.map { it.toWindow() },
         )
 
         companion object {
@@ -267,6 +272,10 @@ open class AnalysisStore(
                 lowEnergyCurve = analysis.lowEnergyCurve.map(StoredEnergy::of),
                 vocalActivityMask = analysis.vocalActivityMask.map(::round),
                 vocalProbability = analysis.vocalProbability,
+                headBeats = analysis.headBeats?.let(StoredBeats::of),
+                tailBeats = analysis.tailBeats?.let(StoredBeats::of),
+                vocalWindows = analysis.vocalWindows.map(StoredCurve::of),
+                levelWindows = analysis.levelWindows.map(StoredCurve::of),
             )
         }
     }
@@ -281,6 +290,43 @@ open class AnalysisStore(
     }
 
     @Serializable
+    private data class StoredBeats(
+        val beats: List<Double>,
+        val downbeats: List<Double>,
+        val bpm: Double,
+        val confidence: Double,
+    ) {
+        fun toSide() = BeatSide(beats, downbeats, bpm, confidence)
+
+        companion object {
+            fun of(side: BeatSide) = StoredBeats(
+                side.beats.map(::round),
+                side.downbeats.map(::round),
+                side.bpm,
+                round(side.confidence),
+            )
+        }
+    }
+
+    /**
+     * Values in hundredths, clamped to 0..1: the mask is a soft estimate and the
+     * level is only ever compared with itself, and this keeps a window to a few
+     * kilobytes.
+     */
+    @Serializable
+    private data class StoredCurve(val startTime: Double, val frameRate: Double, val values: List<Int>) {
+        fun toWindow() = CurveWindow(startTime, frameRate, FloatArray(values.size) { values[it] / 100f })
+
+        companion object {
+            fun of(window: CurveWindow) = StoredCurve(
+                round(window.startTime),
+                window.frameRate,
+                window.values.map { (it.coerceIn(0f, 1f) * 100).roundToInt() },
+            )
+        }
+    }
+
+    @Serializable
     private data class StoredEnergy(val time: Double, val energy: Double) {
         fun toSample() = EnergySample(time = time, energy = energy)
 
@@ -290,10 +336,13 @@ open class AnalysisStore(
     }
 
     companion object {
-        val analysisUpdates = kotlinx.coroutines.flow.MutableStateFlow(0L)
-        fun notifyUpdated(trackId: String? = null) {
-            analysisUpdates.value = System.currentTimeMillis()
+        private val _analysisUpdates = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        val analysisUpdates: kotlinx.coroutines.flow.StateFlow<Long> = _analysisUpdates
+
+        fun notifyUpdated(@Suppress("UNUSED_PARAMETER") trackId: String = "") {
+            _analysisUpdates.value = _analysisUpdates.value + 1L
         }
+
         const val DIRECTORY = "smart_analysis"
 
         /**
@@ -302,7 +351,7 @@ open class AnalysisStore(
          * re-analysis costs seconds, and a beat grid interpreted under the wrong
          * assumptions is silently wrong for the life of the file.
          */
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 3
 
         /** A few thousand tracks' worth, at tens of kilobytes each. */
         const val MAX_ENTRIES = 2_000

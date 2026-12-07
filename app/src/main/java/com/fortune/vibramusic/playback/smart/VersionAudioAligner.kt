@@ -1,4 +1,4 @@
-﻿package com.fortune.vibramusic.playback.smart
+package com.fortune.vibramusic.playback.smart
 
 import android.content.Context
 import android.media.MediaDataSource
@@ -274,7 +274,7 @@ object VersionAudioAligner {
                 return LocalAudioSource.open(context.contentResolver, uri)
             }
         }
-        val watch = Uri.parse("siren://watch?v=${song.videoId}")
+        val watch = Uri.parse("vibramusic://watch?v=${song.videoId}")
         val onDisk = AudioCache.renditionsOf(watch)
         val sameSource = onDisk
             .filter { !it.key.endsWith("#alt") }
@@ -390,9 +390,9 @@ object VersionAudioAligner {
             val sumSrcSq = srcSqPrefix[srcStart + overlapLen] - srcSqPrefix[srcStart]
             val sumTgtSq = tgtSqPrefix[tgtStart + overlapLen] - tgtSqPrefix[tgtStart]
 
-            // The FFT hands back the raw Sx·y; the numerator the denominator's
+            // The FFT hands back the raw Σx·y; the numerator the denominator's
             // variances expect is the centered one:
-            // S(x-x¯)(y-?) = Sxy - (Sx)(Sy)/n. Without this the confidence is
+            // Σ(x−x̄)(y−ȳ) = Σxy − (Σx)(Σy)/n. Without this the confidence is
             // uncentered and can exceed 1 — a meaningless threshold.
             val num = crossTerms[lag + sourceEnv.size - 1] - sumSrc * sumTgt / overlapLen
             val denSrc = sumSrcSq - sumSrc * sumSrc / overlapLen
@@ -412,14 +412,14 @@ object VersionAudioAligner {
     }
 
     /**
-     * S source[i]·target[i+lag] for every lag the search may ask about,
+     * Σ source[i]·target[i+lag] for every lag the search may ask about,
      * indexed as `result[lag + source.size - 1]`.
      *
      * One zero-padded FFT pair does what the inner loop used to: the
      * cross-correlation theorem turns the per-lag sums into
      * `IFFT(conj(FFT(source)) · FFT(target))`, and padding to at least
      * source + target samples keeps the circular wrap out of the linear range
-     * -(n-1)…(m-1), which covers any windowed lag with overlap.
+     * −(n−1)…(m−1), which covers any windowed lag with overlap.
      */
     private fun crossTermsByLag(source: FloatArray, target: FloatArray): DoubleArray {
         val n = source.size

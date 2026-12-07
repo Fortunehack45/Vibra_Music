@@ -2,11 +2,11 @@
  * Ported from Orchard (https://github.com/SFG5453/Orchard).
  *
  * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (Siren Music adaptation)
+ * Copyright (C) 2026 Kushagra Singh (Vibra Music adaptation)
  *
  * Orchard's original source is licensed under the GNU Affero General Public
  * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into Siren Music -- a work licensed under the GNU General Public
+ * here into Vibra Music -- a work licensed under the GNU General Public
  * License, version 3 or later -- and remains itself governed by the AGPLv3
  * as part of that combination.
  *
@@ -45,6 +45,11 @@ Java_com_fortune_vibramusic_playback_smart_MelSpectrogram_nativeResample(
     jfloatArray samples,
     jdouble input_rate,
     jdouble output_rate) {
+  // Guarded like nativeCompute above: GetArrayLength on a null array is
+  // undefined behaviour, and "Kotlin says it is non-null" is a promise about
+  // Kotlin callers, not about a reflective or JNI-side one. A null here used to
+  // crash the process rather than return an empty conversion.
+  if (samples == nullptr) return nullptr;
   const jsize count = env->GetArrayLength(samples);
   std::vector<float> input(static_cast<size_t>(count));
   if (count > 0) {
@@ -52,7 +57,7 @@ Java_com_fortune_vibramusic_playback_smart_MelSpectrogram_nativeResample(
   }
 
   const std::vector<float> resampled =
-      siren::smart::Resample(input, input_rate, output_rate);
+      vibra::smart::Resample(input, input_rate, output_rate);
 
   const jsize produced = static_cast<jsize>(resampled.size());
   jfloatArray result = env->NewFloatArray(produced);
@@ -75,14 +80,15 @@ Java_com_fortune_vibramusic_playback_smart_MelSpectrogram_nativeCompute(
     jclass /* clazz */,
     jfloatArray samples,
     jdouble sample_rate) {
+  if (samples == nullptr) return nullptr;
   const jsize count = env->GetArrayLength(samples);
   std::vector<float> input(static_cast<size_t>(count));
   if (count > 0) {
     env->GetFloatArrayRegion(samples, 0, count, input.data());
   }
 
-  const siren::smart::BeatSpectrogram spectrogram =
-      siren::smart::ComputeBeatSpectrogram(input, sample_rate);
+  const vibra::smart::BeatSpectrogram spectrogram =
+      vibra::smart::ComputeBeatSpectrogram(input, sample_rate);
 
   const jsize produced = static_cast<jsize>(spectrogram.values.size());
   jfloatArray result = env->NewFloatArray(produced);
@@ -101,21 +107,21 @@ JNIEXPORT jint JNICALL
 Java_com_fortune_vibramusic_playback_smart_MelSpectrogram_nativeMelCount(
     JNIEnv* /* env */,
     jclass /* clazz */) {
-  return static_cast<jint>(siren::smart::kBeatSpectrogramMels);
+  return static_cast<jint>(vibra::smart::kBeatSpectrogramMels);
 }
 
 JNIEXPORT jdouble JNICALL
 Java_com_fortune_vibramusic_playback_smart_MelSpectrogram_nativeSampleRate(
     JNIEnv* /* env */,
     jclass /* clazz */) {
-  return siren::smart::kBeatSpectrogramSampleRate;
+  return vibra::smart::kBeatSpectrogramSampleRate;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_fortune_vibramusic_playback_smart_MelSpectrogram_nativeHop(
     JNIEnv* /* env */,
     jclass /* clazz */) {
-  return static_cast<jint>(siren::smart::kBeatSpectrogramHop);
+  return static_cast<jint>(vibra::smart::kBeatSpectrogramHop);
 }
 
 }  // extern "C"

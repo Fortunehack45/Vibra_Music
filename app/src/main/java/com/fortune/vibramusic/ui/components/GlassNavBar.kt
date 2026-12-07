@@ -101,6 +101,7 @@ fun GlassNavBar(
     onBlockedControl: () -> Unit = {},
     dock: PlayerDock? = null,
     modifier: Modifier = Modifier,
+    autoMixArtwork: (@Composable (String?, Modifier) -> Unit)? = null,
 ) {
     // Held for the same reason [tabs] is. The glass factory below closes over
     // this shape, and a fresh RoundedCornerShape each pass means a fresh factory
@@ -119,7 +120,7 @@ fun GlassNavBar(
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
     // Search is the odd one out in the iOS 26 layout: a circle of its own beside
-    // the pill rather than a quarter of it. It is the last tab in Siren Music's
+    // the pill rather than a quarter of it. It is the last tab in Vibra Music's
     // order, which is where the shape wants it anyway.
     val standaloneIndex = if (tabs.lastOrNull()?.let { it.label.equals("Search", ignoreCase = true) } == true || tabs.size > 3) tabs.lastIndex else -1
 
@@ -153,6 +154,7 @@ fun GlassNavBar(
                     onBlockedControl = onBlockedControl,
                     dock = dock,
                     modifier = accessoryModifier.then(glassSurface()),
+                    autoMixArtwork = autoMixArtwork,
                 )
             }
         },
@@ -172,6 +174,7 @@ fun GlassNavBar(
                     onBlockedControl = onBlockedControl,
                     dock = dock,
                     modifier = accessoryModifier.fillMaxWidth().then(glassSurface()),
+                    autoMixArtwork = autoMixArtwork,
                 )
             }
         },
@@ -289,6 +292,7 @@ private fun GlassNowPlaying(
     onBlockedControl: () -> Unit,
     dock: PlayerDock? = null,
     modifier: Modifier = Modifier,
+    autoMixArtwork: (@Composable (String?, Modifier) -> Unit)? = null,
 ) {
     val haptics = rememberHaptics()
     val pressSource = remember { MutableInteractionSource() }
@@ -348,15 +352,15 @@ private fun GlassNowPlaying(
                     vertical = if (isInline) 4.dp else 8.dp,
                 ),
         ) {
-            AsyncImage(
-                model = rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX),
-                contentDescription = null,
+            Box(
                 modifier = Modifier
                     .size(artSize)
                     .playerDockArt(dock, if (isInline) 6.dp else 8.dp)
                     .clip(RoundedCornerShape(if (isInline) 6.dp else 8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
+            ) {
+                MiniPlayerArtwork(song, autoMixArtwork)
+            }
             Spacer(Modifier.width(if (isInline) 8.dp else 10.dp))
             if (isInline) {
                 Column(Modifier.weight(1f)) {

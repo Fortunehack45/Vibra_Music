@@ -1,4 +1,4 @@
-﻿package com.fortune.vibramusic.playback.smart
+package com.fortune.vibramusic.playback.smart
 
 import android.content.ContentResolver
 import android.media.MediaDataSource
@@ -51,7 +51,7 @@ import java.util.Locale
  */
 internal object LocalAudioSource {
 
-    private const val TAG = "VibraMusicLocalAudio"
+    private const val TAG = "Vibra MusicLocalAudio"
 
     /** Whether [uri] names a file on the device rather than something to fetch. */
     fun isLocal(uri: Uri): Boolean = when (uri.scheme?.lowercase(Locale.ROOT)) {

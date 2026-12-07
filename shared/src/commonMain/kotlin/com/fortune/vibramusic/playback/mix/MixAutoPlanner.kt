@@ -140,10 +140,7 @@ object MixAutoPlanner {
             else -> 0.10f
         }
 
-        val meterMismatch = from.meter.confidence >= 0.5 && to.meter.confidence >= 0.5 &&
-            (from.meter.beatsPerBar != to.meter.beatsPerBar || from.meter.isAmbiguous || to.meter.isAmbiguous)
-
-        val beatmatching = !meterMismatch && canBeatmatch(from.bpm, to.bpm) &&
+        val beatmatching = canBeatmatch(from.bpm, to.bpm) &&
             from.beatConfidence >= 0.55 && to.beatConfidence >= 0.55
 
         val durA = fromDurationSec?.takeIf { it > 10.0 } ?: from.duration.takeIf { it > 10.0 } ?: 180.0

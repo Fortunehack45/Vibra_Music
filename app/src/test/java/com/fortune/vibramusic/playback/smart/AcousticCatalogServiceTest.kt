@@ -35,37 +35,33 @@ class AcousticCatalogServiceTest {
     @Test
     fun dynamicallyAnalyzedTrackResolvesAccuratelyFromStore() {
         val testSong = song("FRE\$H", "Victony", "fresh_id")
+        val tempDir = java.nio.file.Files.createTempDirectory("vibra-analysis-test").toFile()
+        try {
+            val store = AnalysisStore { tempDir }
 
-        // Mock/subclass AnalysisStore returning dynamic analysis
-        val mockStore = object : AnalysisStore() {
-            private val map = mutableMapOf<String, TrackAnalysis>()
+            // Initially unanalyzed
+            assertNull(AcousticCatalogService.get(testSong, store))
 
-            override fun load(trackId: String): TrackAnalysis? = map[trackId]
-            override fun save(trackId: String, analysis: TrackAnalysis) {
-                map[trackId] = analysis
-            }
+            // Store receives dynamic analysis from DSP
+            val dynamicAnalysis = TrackAnalysis(
+                status = TrackAnalysis.STATUS_READY,
+                trackId = testSong.videoId,
+                bpm = 120.0,
+                key = "1A",
+                beatInterval = 0.5,
+                duration = 180.0,
+                downbeats = listOf(0.0, 2.0, 4.0, 6.0),
+            )
+            store.save(testSong.videoId, dynamicAnalysis)
+
+            // Now AcousticCatalogService dynamically returns the DSP result
+            val data = AcousticCatalogService.get(testSong, store)
+            assertNotNull(data)
+            assertEquals(120.0, data!!.bpm, 0.01)
+            assertEquals("1A", data.camelotKey)
+        } finally {
+            tempDir.deleteRecursively()
         }
-
-        // Initially unanalyzed
-        assertNull(AcousticCatalogService.get(testSong, mockStore))
-
-        // Store receives dynamic analysis from DSP
-        val dynamicAnalysis = TrackAnalysis(
-            status = TrackAnalysis.STATUS_READY,
-            trackId = testSong.videoId,
-            bpm = 120.0,
-            key = "1A",
-            beatInterval = 0.5,
-            duration = 180.0,
-            beats = listOf(0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5),
-        )
-        mockStore.save(testSong.videoId, dynamicAnalysis)
-
-        // Now AcousticCatalogService dynamically returns the DSP result
-        val data = AcousticCatalogService.get(testSong, mockStore)
-        assertNotNull(data)
-        assertEquals(120.0, data!!.bpm, 0.01)
-        assertEquals("1A", data.camelotKey)
     }
 
     @Test

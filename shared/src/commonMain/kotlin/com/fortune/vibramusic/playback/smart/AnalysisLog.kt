@@ -1,4 +1,4 @@
-﻿package com.fortune.vibramusic.playback.smart
+package com.fortune.vibramusic.playback.smart
 
 /** Where the analyser's warnings go, without it having to know the platform. */
 object AnalysisLog {

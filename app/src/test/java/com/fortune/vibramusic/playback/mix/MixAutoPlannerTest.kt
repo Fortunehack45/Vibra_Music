@@ -1,7 +1,6 @@
 package com.fortune.vibramusic.playback.mix
 
 import com.fortune.vibramusic.playback.smart.EnergySample
-import com.fortune.vibramusic.playback.smart.MeterHypothesis
 import com.fortune.vibramusic.playback.smart.TrackAnalysis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,27 +99,6 @@ class MixAutoPlannerTest {
             "startCutSeconds ($snapped) must snap to a downbeat or phrase boundary",
             matchesDownbeat || matchesPhrase,
         )
-    }
-
-    @Test
-    fun testMeterMismatchDisablesBeatmatching() {
-        val a = TrackAnalysis(
-            trackId = "a",
-            bpm = 120.0,
-            beatConfidence = 0.9,
-            key = "10A",
-            meter = MeterHypothesis(beatsPerBar = 4, confidence = 0.9),
-        )
-        val b = TrackAnalysis(
-            trackId = "b",
-            bpm = 120.0,
-            beatConfidence = 0.9,
-            key = "10A",
-            meter = MeterHypothesis(beatsPerBar = 3, confidence = 0.9), // Waltz / triple meter
-        )
-
-        val plan = MixAutoPlanner.autoPlan(a, b, "e1", "e2")
-        assertFalse("Meter mismatch (4/4 vs 3/4) must disable beatmatching", plan.beatmatching)
     }
 
     @Test

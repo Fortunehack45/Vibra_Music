@@ -2,11 +2,11 @@
  * Ported from Orchard (https://github.com/SFG5453/Orchard).
  *
  * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (Siren Music adaptation)
+ * Copyright (C) 2026 Kushagra Singh (Vibra Music adaptation)
  *
  * Orchard's original source is licensed under the GNU Affero General Public
  * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into Siren Music -- a work licensed under the GNU General Public
+ * here into Vibra Music -- a work licensed under the GNU General Public
  * License, version 3 or later -- and remains itself governed by the AGPLv3
  * as part of that combination.
  *
@@ -77,7 +77,7 @@ void AppendDoubles(std::string& out, const std::vector<double>& values) {
   out += ']';
 }
 
-void AppendEnergyCurve(std::string& out, const std::vector<siren::smart::EnergyPoint>& points) {
+void AppendEnergyCurve(std::string& out, const std::vector<vibra::smart::EnergyPoint>& points) {
   out += '[';
   for (size_t index = 0; index < points.size(); ++index) {
     if (index > 0) out += ',';
@@ -90,7 +90,7 @@ void AppendEnergyCurve(std::string& out, const std::vector<siren::smart::EnergyP
   out += ']';
 }
 
-void AppendCuePoints(std::string& out, const std::vector<siren::smart::MixCuePoint>& points) {
+void AppendCuePoints(std::string& out, const std::vector<vibra::smart::MixCuePoint>& points) {
   out += '[';
   for (size_t index = 0; index < points.size(); ++index) {
     if (index > 0) out += ',';
@@ -124,14 +124,15 @@ Java_com_fortune_vibramusic_playback_smart_TrackFeatures_nativeAnalyze(
     jfloatArray samples,
     jdouble sample_rate,
     jdouble duration) {
+  if (samples == nullptr) return nullptr;
   const jsize count = env->GetArrayLength(samples);
   std::vector<float> input(static_cast<size_t>(count));
   if (count > 0) {
     env->GetFloatArrayRegion(samples, 0, count, input.data());
   }
 
-  const siren::smart::AnalysisResult result =
-      siren::smart::AnalyzeAudio(input, sample_rate, duration);
+  const vibra::smart::AnalysisResult result =
+      vibra::smart::AnalyzeAudio(input, sample_rate, duration);
 
   std::string json;
   // A whole-track energy curve dominates the output; reserving up front keeps
@@ -153,9 +154,6 @@ Java_com_fortune_vibramusic_playback_smart_TrackFeatures_nativeAnalyze(
   AppendField(json, "mixInTime", result.mix_in_time);
   AppendField(json, "mixOutTime", result.mix_out_time);
   AppendField(json, "vocalProbability", result.vocal_probability);
-  AppendField(json, "loudnessLufs", result.loudness_lufs);
-  AppendField(json, "peakDbfs", result.peak_dbfs);
-  AppendField(json, "dynamicRangeDb", result.dynamic_range_db);
 
   json += ",\"key\":";
   AppendString(json, result.key);
@@ -196,6 +194,10 @@ Java_com_fortune_vibramusic_playback_smart_TrackFeatures_nativeResample(
     jfloatArray samples,
     jdouble input_rate,
     jdouble output_rate) {
+  // Same guard as nativeAnalyze above, and for the same reason: GetArrayLength
+  // on a null array is undefined behaviour. The two entry points took their
+  // input differently, and only one of them checked it.
+  if (samples == nullptr) return nullptr;
   const jsize count = env->GetArrayLength(samples);
   std::vector<float> input(static_cast<size_t>(count));
   if (count > 0) {
@@ -203,7 +205,7 @@ Java_com_fortune_vibramusic_playback_smart_TrackFeatures_nativeResample(
   }
 
   const std::vector<float> resampled =
-      siren::smart::Resample(input, input_rate, output_rate);
+      vibra::smart::Resample(input, input_rate, output_rate);
 
   const jsize produced = static_cast<jsize>(resampled.size());
   jfloatArray result = env->NewFloatArray(produced);

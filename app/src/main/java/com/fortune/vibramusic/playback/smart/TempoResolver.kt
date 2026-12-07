@@ -48,12 +48,11 @@ private fun tempoPrior(bpm: Double): Double {
 
 /** The song's true tempo with the octave decided. */
 fun resolveTempo(a: TrackAnalysis): Double? {
-    val precise = bpmFromBeats(a.beats) ?: a.bpm.takeIf { it > 0.0 } ?: return null
+    val precise = a.bpm.takeIf { it > 0.0 } ?: return null
     val candidates = listOf(precise / 2.0, precise, precise * 2.0).filter { it in 60.0..220.0 }
     if (candidates.isEmpty()) return precise
     return candidates.maxByOrNull { c ->
-        val support = a.tempoHypotheses.filter { abs(it.bpm / c - 1.0) < 0.03 }.sumOf { it.weight }
-        (support + 0.05) * tempoPrior(c) * (if (c == precise) 1.15 else 1.0)
+        tempoPrior(c) * (if (c == precise) 1.15 else 1.0)
     }
 }
 

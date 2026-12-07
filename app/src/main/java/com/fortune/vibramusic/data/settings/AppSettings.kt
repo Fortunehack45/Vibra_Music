@@ -933,10 +933,29 @@ object AppSettings {
                 .apply()
             com.fortune.vibramusic.data.LocalPlaylistsStore.disableAllMix()
         }
-        migrateSongTransitions()
-        songTransitions.value = readSongTransitions()
-        smartFlowEnabled.value = prefs.getBoolean(KEY_SMART_FLOW, false)
-        applySongTransitions()
+        val legacyTransitions = readSongTransitions()
+        val hasDirectPrefs = prefs.contains(KEY_SMART_FADE) || prefs.contains(KEY_CROSSFADE)
+        crossfadeSeconds.value = if (hasDirectPrefs) {
+            prefs.getInt(KEY_CROSSFADE, 0).coerceIn(0, 12)
+        } else if (legacyTransitions.enabled && !legacyTransitions.automix) {
+            legacyTransitions.crossfadeSeconds.coerceIn(0, 12)
+        } else {
+            0
+        }
+        smartFadeEnabled.value = if (hasDirectPrefs) {
+            prefs.getBoolean(KEY_SMART_FADE, false)
+        } else {
+            legacyTransitions.automix
+        }
+        songTransitions.value = SongTransitions(
+            enabled = smartFadeEnabled.value || crossfadeSeconds.value > 0,
+            style = if (smartFadeEnabled.value) SongTransitionStyle.AUTOMIX else SongTransitionStyle.CROSSFADE,
+            crossfadeSeconds = crossfadeSeconds.value.coerceIn(
+                SongTransitions.MIN_CROSSFADE_SECONDS,
+                SongTransitions.MAX_CROSSFADE_SECONDS,
+            ),
+        )
+        smartFlowEnabled.value = false
         automixPerformanceMode.value = runCatching {
             AutomixPerformanceMode.valueOf(
                 prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
@@ -1334,34 +1353,46 @@ object AppSettings {
             .putBoolean(KEY_SONG_TRANSITIONS, value.enabled)
             .putString(KEY_SONG_TRANSITION_STYLE, value.style.name)
             .putInt(KEY_CROSSFADE_DURATION, value.crossfadeSeconds)
+            .putBoolean(KEY_SMART_FADE, smartFadeEnabled.value)
+            .putInt(KEY_CROSSFADE, crossfadeSeconds.value)
             .apply()
     }
 
     fun setCrossfadeSeconds(value: Int) {
-        setCrossfadeDuration(value)
+        val clamped = value.coerceIn(0, 12)
+        crossfadeSeconds.value = clamped
+        prefs.edit().putInt(KEY_CROSSFADE, clamped).apply()
+        syncSongTransitionsSnapshot()
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
-        if (value) {
-            writeSongTransitions(songTransitions.value.copy(enabled = true, style = SongTransitionStyle.AUTOMIX))
-        } else {
-            writeSongTransitions(songTransitions.value.copy(enabled = false))
+        if (smartFadeEnabled.value != value) {
+            val previous = _autoMixArtwork.value
+            _autoMixArtwork.value = previous.copy(
+                skipArtworkThrough = artworkCutoff(previous.skipArtworkThrough),
+                skipMiniThrough = artworkCutoff(previous.skipMiniThrough),
+            )
         }
+        smartFadeEnabled.value = value
+        if (!value) {
+            smartTransitionWindow.value = null
+            smartMixInProgress.value = false
+        }
+        prefs.edit().putBoolean(KEY_SMART_FADE, value).apply()
+        syncSongTransitionsSnapshot()
     }
 
-    private fun migrateSongTransitions() {
-        if (prefs.contains(KEY_SONG_TRANSITIONS)) return
-        val legacyCrossfade = prefs.getInt(KEY_CROSSFADE, 0)
-        val legacySmartFade = prefs.getBoolean(KEY_SMART_FADE, false)
-        if (!prefs.contains(KEY_CROSSFADE) && !prefs.contains(KEY_SMART_FADE)) return
-        val migrated = SongTransitions.fromLegacy(legacyCrossfade, legacySmartFade)
-        prefs.edit()
-            .putBoolean(KEY_SONG_TRANSITIONS, migrated.enabled)
-            .putString(KEY_SONG_TRANSITION_STYLE, migrated.style.name)
-            .putInt(KEY_CROSSFADE_DURATION, migrated.crossfadeSeconds)
-            .remove(KEY_CROSSFADE)
-            .remove(KEY_SMART_FADE)
-            .apply()
+    private fun syncSongTransitionsSnapshot() {
+        val smart = smartFadeEnabled.value
+        val cf = crossfadeSeconds.value
+        songTransitions.value = SongTransitions(
+            enabled = smart || cf > 0,
+            style = if (smart) SongTransitionStyle.AUTOMIX else SongTransitionStyle.CROSSFADE,
+            crossfadeSeconds = cf.coerceIn(
+                SongTransitions.MIN_CROSSFADE_SECONDS,
+                SongTransitions.MAX_CROSSFADE_SECONDS,
+            ),
+        )
     }
 
     private fun readSongTransitions(): SongTransitions {
@@ -1375,13 +1406,9 @@ object AppSettings {
         ).withCrossfadeSeconds(prefs.getInt(KEY_CROSSFADE_DURATION, defaults.crossfadeSeconds))
     }
 
-    /**
-     * Points the two values playback reads at [songTransitions]. The only
-     * writer of [crossfadeSeconds] and [smartFadeEnabled].
-     */
     private fun applySongTransitions() {
         val transitions = songTransitions.value
-        crossfadeSeconds.value = transitions.playbackCrossfadeSeconds
+        crossfadeSeconds.value = transitions.playbackCrossfadeSeconds.coerceIn(0, 12)
         smartFadeEnabled.value = transitions.automix
         if (!transitions.enabled) {
             smartTransitionWindow.value = null

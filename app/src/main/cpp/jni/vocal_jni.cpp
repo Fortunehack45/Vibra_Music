@@ -2,11 +2,11 @@
  * Ported from Orchard (https://github.com/SFG5453/Orchard).
  *
  * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (Siren Music adaptation)
+ * Copyright (C) 2026 Kushagra Singh (Vibra Music adaptation)
  *
  * Orchard's original source is licensed under the GNU Affero General Public
  * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into Siren Music -- a work licensed under the GNU General Public
+ * here into Vibra Music -- a work licensed under the GNU General Public
  * License, version 3 or later -- and remains itself governed by the AGPLv3
  * as part of that combination.
  *
@@ -44,6 +44,7 @@ Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeCompute(
     jfloatArray left,
     jfloatArray right,
     jdouble sample_rate) {
+  if (left == nullptr || right == nullptr) return nullptr;
   const jsize left_count = env->GetArrayLength(left);
   const jsize right_count = env->GetArrayLength(right);
 
@@ -53,8 +54,8 @@ Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeCompute(
   if (left_count > 0) env->GetFloatArrayRegion(left, 0, left_count, channels[0].data());
   if (right_count > 0) env->GetFloatArrayRegion(right, 0, right_count, channels[1].data());
 
-  const siren::smart::VocalSpectrogram spectrogram =
-      siren::smart::ComputeVocalSpectrogram(channels, sample_rate);
+  const vibra::smart::VocalSpectrogram spectrogram =
+      vibra::smart::ComputeVocalSpectrogram(channels, sample_rate);
 
   const jsize produced = static_cast<jsize>(spectrogram.values.size());
   jfloatArray result = env->NewFloatArray(produced);
@@ -68,25 +69,25 @@ Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeCompute(
 JNIEXPORT jint JNICALL
 Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeBins(
     JNIEnv* /* env */, jclass /* clazz */) {
-  return static_cast<jint>(siren::smart::kVocalSpectrogramBins);
+  return static_cast<jint>(vibra::smart::kVocalSpectrogramBins);
 }
 
 JNIEXPORT jdouble JNICALL
 Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeSampleRate(
     JNIEnv* /* env */, jclass /* clazz */) {
-  return siren::smart::kVocalSpectrogramSampleRate;
+  return vibra::smart::kVocalSpectrogramSampleRate;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeHop(
     JNIEnv* /* env */, jclass /* clazz */) {
-  return static_cast<jint>(siren::smart::kVocalSpectrogramHop);
+  return static_cast<jint>(vibra::smart::kVocalSpectrogramHop);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_fortune_vibramusic_playback_smart_VocalSpectrogram_nativeFftSize(
     JNIEnv* /* env */, jclass /* clazz */) {
-  return static_cast<jint>(siren::smart::kVocalSpectrogramFft);
+  return static_cast<jint>(vibra::smart::kVocalSpectrogramFft);
 }
 
 }  // extern "C"

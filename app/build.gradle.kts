@@ -97,6 +97,12 @@ android {
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
     compileSdk = 37
 
+    // Automix's ONNX weights are downloaded on demand by AutomixModels rather
+    // than bundled into every APK.
+    androidResources {
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.onnx"
+    }
+
     val detectedNdk = System.getenv("ANDROID_NDK_VERSION")
         ?: (System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK"))?.let { File(it).name }
         ?: run {
@@ -435,11 +441,10 @@ dependencies {
     // ---- SMB file shares: pure-Java SMB2/3 client (listing + streaming) ----
     implementation("com.hierynomus:smbj:0.15.0")
 
-    // ---- Automix: on-device beat/downbeat model (Beat This!, MIT-licensed) ----
-    // The full android artifact, not onnxruntime-mobile: mobile only loads .ort
-    // files, which would put an offline conversion step between the model and
-    // the app for a saving that does not matter in a self-distributed APK.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    // ---- Automix: on-device beat/downbeat & vocal models (Beat This! & open-unmix, MIT-licensed) ----
+    // onnxruntime-android 1.28.0 with libonnxruntime.so rebuilt holding only the
+    // operators Automix's two models use (~25 MB smaller per APK).
+    implementation(files("libs/onnxruntime-android-1.28.0-automix.aar"))
 
     // ---- Smartwatch Wear OS Support ----
     implementation("com.google.android.gms:play-services-wearable:20.0.1")

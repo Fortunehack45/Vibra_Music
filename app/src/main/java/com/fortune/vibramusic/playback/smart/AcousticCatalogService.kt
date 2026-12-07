@@ -118,7 +118,7 @@ object AcousticCatalogService {
 
         // 1. Read from on-device persistent analysis store
         store?.load(song.videoId)?.let { analysis ->
-            if (analysis.isUsable && analysis.beats.isNotEmpty()) {
+            if (analysis.isUsable && analysis.downbeats.isNotEmpty()) {
                 val camelot = CamelotKey.parse(analysis.key)?.code ?: analysis.key
                 val data = AcousticData(analysis.bpm, camelot)
                 memoryCache[song.videoId] = data
@@ -128,7 +128,7 @@ object AcousticCatalogService {
 
         // 2. Read from in-memory analyzer instance if available
         TrackAnalyzer.peekInstance()?.getAnalysis(song.videoId)?.let { analysis ->
-            if (analysis.isUsable && analysis.beats.isNotEmpty()) {
+            if (analysis.isUsable && analysis.downbeats.isNotEmpty()) {
                 val camelot = CamelotKey.parse(analysis.key)?.code ?: analysis.key
                 val data = AcousticData(analysis.bpm, camelot)
                 memoryCache[song.videoId] = data
@@ -192,7 +192,7 @@ object AcousticCatalogService {
 
         store.allTrackIds().forEach { id ->
             val a = store.load(id) ?: return@forEach
-            val synthesized = a.beats.isEmpty() && a.downbeats.isEmpty() && a.energyCurve.isEmpty()
+            val synthesized = a.downbeats.isEmpty() && a.energyCurve.isEmpty()
             if (synthesized) {
                 store.delete(id)
             }

@@ -84,18 +84,10 @@ object TransitionCompatibility {
             anchorConfidence * 0.15f
         ).coerceIn(0f, 1f)
 
-        val meterMatch = if (outgoing.meter.confidence >= 0.5 && incoming.meter.confidence >= 0.5) {
-            outgoing.meter.beatsPerBar == incoming.meter.beatsPerBar && !outgoing.meter.isAmbiguous && !incoming.meter.isAmbiguous
-        } else {
-            true
-        }
-
         // Determine recommended transition style
         val style = when {
             overallConfidence < 0.25f -> TransitionStyle.EQUAL_POWER
-            !meterMatch -> TransitionStyle.DJ_FILTER
             tempoScore >= 0.75f && anchorScore >= 0.60f -> TransitionStyle.DJ_BLEND
-            keyScore >= 0.80f && energyScore <= 0.65f -> TransitionStyle.DJ_RISE
             tempoScore >= 0.50f || keyScore >= 0.70f -> TransitionStyle.DJ_FILTER
             else -> TransitionStyle.EQUAL_POWER
         }

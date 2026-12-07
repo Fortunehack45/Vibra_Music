@@ -172,6 +172,7 @@ class VibraMusicApplication : Application(), SingletonImageLoader.Factory {
                     CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
                 }
                 AppSettings.init(this, authStore)
+                com.fortune.vibramusic.playback.smart.AutomixModels.install(this)
             }
         }.onFailure { Log.w("VibraMusic", "Failed to restore session or AppSettings", it) }
 

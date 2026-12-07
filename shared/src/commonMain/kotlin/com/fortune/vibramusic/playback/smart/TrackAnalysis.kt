@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Ported from Orchard (https://github.com/SFG5453/Orchard).
  *
  * Copyright (C) 2026 SFG545 (original Orchard implementation)
@@ -20,6 +20,9 @@
  */
 
 package com.fortune.vibramusic.playback.smart
+
+import kotlin.math.log10
+import kotlin.math.pow
 
 /**
  * Stored offline analysis for one track, in that track's own timeline seconds.
@@ -92,37 +95,25 @@ data class TrackAnalysis(
     /** Whole-track vocal likelihood, distinct from the per-sample [vocalActivityMask]. */
     val vocalProbability: Double = 0.0,
 
-    /** Meter hypothesis representing time-signature (e.g. 4/4, 3/4, 6/8). */
-    val meter: MeterHypothesis = MeterHypothesis(),
-    /** Whole-track integrated loudness estimate in LUFS (nominally -70 to 0). */
-    val loudnessLufs: Double = -70.0,
-    /** Peak level in dBFS. */
-    val peakDbfs: Double = -70.0,
-    /** Dynamic range estimate in dB. */
-    val dynamicRangeDb: Double = 0.0,
-
-    /** Every measured beat timestamp in seconds across the analysed regions. */
-    val beats: List<Double> = emptyList(),
-    /** Rhythmic feel (STRAIGHT vs TRIPLET). */
-    val feel: Feel = Feel.UNKNOWN,
-    /** Smoothed local tempo trajectory over time. */
-    val tempoCurve: List<TempoPoint> = emptyList(),
-    /** Stability metric [0..1], 1.0 being metronomically constant. */
-    val tempoStability: Double = 1.0,
-    /** Alternative tempo hypotheses (e.g. half-time, double-time) with confidence weights. */
-    val tempoHypotheses: List<TempoHypothesis> = emptyList(),
-    /** Rhythmic groove profile across low, mid, and high bands. */
-    val groove: GrooveProfile? = null,
-    /** Standardized loudness profile (LUFS and true-peak). */
-    val loudness: LoudnessProfile? = null,
-    /** Analysis format schema version (1 = legacy, 2 = master beat clock v2). */
-        /** Source of the beat grid: "model", "refined_theil_sen", "warp_map", or "dsp". */
-    val gridSource: String = "model",
-    /** Whether the Beat This! ONNX model was successfully loaded and executed. */
-    val modelLoaded: Boolean = false,
-    /** Per-beat confidence score [0..1] aligned with [beats]. */
-    val perBeatConfidences: List<Double> = emptyList(),
-    val analysisVersion: Int = 2,
+    /**
+     * Beat This!'s grid over the opening (what the track is mixed *in* on) and
+     * over its last minute (what it is mixed *out* on), kept apart. One grid
+     * cannot fit both: a breakdown that comes back half a beat off breaks any
+     * single fit. Null where the model found too few beats there.
+     */
+    val headBeats: BeatSide? = null,
+    val tailBeats: BeatSide? = null,
+    /**
+     * The open-unmix model's own output over each window it ran on, unresampled.
+     * Unlike [vocalActivityMask] this says where nothing was measured, which is
+     * what a loop must not be cut from. See [LoopMix.maskStats].
+     */
+    val vocalWindows: List<CurveWindow> = emptyList(),
+    /**
+     * RMS level over the same windows, at [LEVEL_FRAME_RATE]: fine enough to
+     * judge one bar's loudness, which the 240-point [energyCurve] is not.
+     */
+    val levelWindows: List<CurveWindow> = emptyList(),
 ) {
     /**
      * Whether this analysis actually describes a track, as opposed to standing
@@ -136,69 +127,11 @@ data class TrackAnalysis(
      * a tempo outside 40–220 drops a pairing to a plain crossfade anyway.
      */
     val isUsable: Boolean get() = status == STATUS_READY && bpm > 0
-    val hasBeatGrid: Boolean get() = beats.isNotEmpty() || downbeats.isNotEmpty()
-    val isMetadataOnly: Boolean get() = isUsable && !hasBeatGrid
 
     companion object {
         const val STATUS_READY = "ready"
     }
 }
-
-/**
- * Estimated time-signature / meter for a track.
- *
- * [beatsPerBar] is typically 4 for quadruple meters (4/4), 3 for triple meters (3/4, waltz),
- * or 6 for compound meters (6/8). When [isAmbiguous] is true, the beat periodicities did not
- * clearly differentiate between candidates, requiring downstream transitions to avoid locking
- * to false bar drops.
- */
-enum class Feel { STRAIGHT, TRIPLET, UNKNOWN }
-
-data class TempoPoint(val time: Double, val bpm: Double)
-
-data class TempoHypothesis(val bpm: Double, val weight: Double)
-
-data class GrooveProfile(
-    val lowBand16: FloatArray = FloatArray(16),
-    val midBand16: FloatArray = FloatArray(16),
-    val highBand16: FloatArray = FloatArray(16),
-    val density: Float = 0f,
-    val swing: Float = 0f,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is GrooveProfile) return false
-        return lowBand16.contentEquals(other.lowBand16) &&
-            midBand16.contentEquals(other.midBand16) &&
-            highBand16.contentEquals(other.highBand16) &&
-            density == other.density &&
-            swing == other.swing
-    }
-
-    override fun hashCode(): Int {
-        var result = lowBand16.contentHashCode()
-        result = 31 * result + midBand16.contentHashCode()
-        result = 31 * result + highBand16.contentHashCode()
-        result = 31 * result + density.hashCode()
-        result = 31 * result + swing.hashCode()
-        return result
-    }
-}
-
-data class LoudnessProfile(
-    val integratedLufs: Double = -70.0,
-    val headShortTermLufs: Double = -70.0,
-    val tailShortTermLufs: Double = -70.0,
-    val truePeakDbfs: Double = -70.0,
-)
-
-data class MeterHypothesis(
-    val beatsPerBar: Int = 4,
-    val confidence: Double = 0.0,
-    val isAmbiguous: Boolean = false,
-    val alternativeMeter: Int? = null,
-    val reason: String = "",
-)
 
 /** One point on an energy curve. [energy] is in whatever scale the analyzer chose. */
 data class EnergySample(val time: Double, val energy: Double)
@@ -254,3 +187,37 @@ enum class TransitionTier {
     /** The evidence supports nothing beyond an equal-power fade at the analyzed anchor. */
     PLAIN_CROSSFADE,
 }
+
+/**
+ * The model's beats over one stretch of a track, in its own seconds.
+ * [bpm] is the tempo across them; [confidence] the grid's, 0..1.
+ */
+data class BeatSide(
+    val beats: List<Double>,
+    val downbeats: List<Double>,
+    val bpm: Double,
+    val confidence: Double,
+)
+
+/** Frames per second of [TrackAnalysis.levelWindows]. */
+const val LEVEL_FRAME_RATE = 10.0
+
+/**
+ * One curve over one analysed window: [values] at [frameRate] per second from
+ * [startTime] (track seconds). The vocal model's output (0..1, compared against
+ * [VOCAL_ACTIVE_THRESHOLD]), or the RMS level.
+ */
+class CurveWindow(
+    val startTime: Double,
+    val frameRate: Double,
+    val values: FloatArray,
+) {
+    val endTime: Double get() = startTime + values.size / frameRate
+}
+
+/** A level window's value for an RMS: -60..0 dBFS onto 0..1, so hundredths are 0.6 dB steps. */
+fun levelFromRms(rms: Double): Double =
+    if (rms <= 1e-3) 0.0 else ((20 * log10(rms) + 60) / 60).coerceIn(0.0, 1.0)
+
+/** The RMS a [levelFromRms] value stands for. */
+fun rmsFromLevel(level: Double): Double = if (level <= 0) 0.0 else 10.0.pow((level * 60 - 60) / 20)

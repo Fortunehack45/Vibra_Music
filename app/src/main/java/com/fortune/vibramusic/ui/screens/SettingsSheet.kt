@@ -21,14 +21,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-import com.fortune.vibramusic.data.settings.SongTransitionStyle
 import com.fortune.vibramusic.data.settings.PlayerTheme
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VisibilityOff
-import com.fortune.vibramusic.data.settings.SongTransitions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +57,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
@@ -142,6 +139,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,6 +165,7 @@ import com.fortune.vibramusic.data.listentogether.ListenTogether
 import com.fortune.vibramusic.data.settings.AppSettings
 import com.fortune.vibramusic.data.settings.OutputPcmMode
 import com.fortune.vibramusic.playback.AudioOutputStatus
+import com.fortune.vibramusic.playback.smart.AutomixModels
 import com.fortune.vibramusic.data.settings.AutomixPerformanceMode
 import com.fortune.vibramusic.R
 import com.fortune.vibramusic.data.sources.DeviceCodecs
@@ -227,7 +226,9 @@ fun SettingsScreen(
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
-    val songTransitions by AppSettings.songTransitions.collectAsStateWithLifecycle()
+    val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
+    val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+    val automixModels by AutomixModels.state.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
@@ -335,6 +336,7 @@ fun SettingsScreen(
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
+    var confirmDeleteAutomixModel by remember { mutableStateOf(false) }
     var showPerformanceWarning by remember { mutableStateOf(false) }
     var showPerformanceConfirmation by remember { mutableStateOf(false) }
     var showArtistSignatureDialog by remember { mutableStateOf(false) }
@@ -702,23 +704,133 @@ fun SettingsScreen(
                     onClick = { AppSettings.setMinimizeOnPanelBack(!minimizeOnPanelBack) },
                 )
             }
-            // Apple Music's Song Transitions, folded into this card: one switch,
-            // then the two styles it can blend in and whatever the chosen one
-            // needs.
-            val songTransitionsTitle = stringResource(R.string.song_transitions)
+            // Automix decides its own length from each pair of tracks —
+            // tempo, key, structure — so it replaces the manual slider rather
+            // than needing it set to anything first.
+            if (!smartFade) {
+                val crossfadeTitle = stringResource(R.string.crossfade)
+                row(crossfadeTitle, "fade", "gapless") {
+                    SliderRow(
+                        icon = Icons.Rounded.Waves,
+                        title = crossfadeTitle,
+                        subtitle = stringResource(R.string.crossfade_subtitle),
+                        value = if (crossfade == 0) stringResource(R.string.off) else "${crossfade}s",
+                        sliderValue = crossfade.toFloat(),
+                        onSliderValue = { AppSettings.setCrossfadeSeconds(it.roundToInt()) },
+                        valueRange = 0f..12f,
+                        steps = 11,
+                    )
+                }
+            }
+            val automixTitle = stringResource(R.string.automix)
+            val artTransitionTitle = stringResource(R.string.automix_art_transition)
+            val miniArtTransitionTitle = stringResource(R.string.automix_mini_art_transition)
             row(
-                songTransitionsTitle,
-                stringResource(R.string.crossfade),
-                stringResource(R.string.automix),
-                stringResource(R.string.automix_performance),
-                "smart flow", "smart", "flow", "harmonic", "reorder",
-                "crossfade", "automix", "mix", "fade", "gapless", "dj", "beat", "cpu", "battery",
+                automixTitle, "crossfade", "smart fade", "mix",
+                artTransitionTitle.takeIf { smartFade },
+                miniArtTransitionTitle.takeIf { smartFade },
             ) {
-                SongTransitionsRows(
-                    transitions = songTransitions,
-                    automixPerformance = automixPerformance,
-                    onAutomixPerformance = { pickingAutomixPerformance = true },
-                    reduceAnimation = reduceAnimation,
+                SettingsRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = automixTitle,
+                    subtitle = stringResource(
+                        if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
+                    ),
+                    trailing = {
+                        Switch(
+                            checked = smartFade,
+                            onCheckedChange = AppSettings::setSmartFadeEnabled,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                checkedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
+                    },
+                    onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
+                )
+                if (smartFade) {
+                    val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
+                    SettingsSubRow(
+                        title = artTransitionTitle,
+                        subtitle = stringResource(R.string.automix_art_transition_subtitle),
+                        checked = artwork.artTransition,
+                        onCheckedChange = AppSettings::setAutoMixArtTransition,
+                        subtitleEndPadding = 12.dp,
+                    )
+                    SettingsSubRow(
+                        title = miniArtTransitionTitle,
+                        subtitle = stringResource(R.string.automix_mini_art_transition_subtitle),
+                        checked = artwork.miniPlayerTransition,
+                        onCheckedChange = AppSettings::setAutoMixMiniPlayerTransition,
+                        titleMaxLines = 2,
+                        subtitleEndPadding = 12.dp,
+                    )
+                }
+            }
+            // The weights Automix analyses with live outside the APK (see
+            // AutomixModels): switching Automix on fetches them automatically,
+            // and this row lets them be downloaded ahead of time, retried after
+            // a failure, or deleted to free storage space.
+            val automixModelTitle = stringResource(R.string.automix_model)
+            row(automixModelTitle, "automix", "model", "download", "storage", "free space") {
+                val modelMb = (AutomixModels.totalBytes / 1_000_000).toInt()
+                when (val model = automixModels) {
+                    is AutomixModels.State.Downloading -> SettingsRow(
+                        icon = Icons.Rounded.Download,
+                        title = automixModelTitle,
+                        subtitle = stringResource(
+                            R.string.automix_models_downloading,
+                            modelMb,
+                            (model.fraction * 100).toInt(),
+                        ),
+                    )
+                    AutomixModels.State.Failed -> SettingsRow(
+                        icon = Icons.Rounded.Download,
+                        title = automixModelTitle,
+                        subtitleContent = {
+                            SubtitleWithAction(
+                                stringResource(R.string.automix_models_failed),
+                                stringResource(R.string.retry),
+                            )
+                        },
+                        onClick = AutomixModels::download,
+                        trailing = {},
+                    )
+                    AutomixModels.State.Ready -> SettingsRow(
+                        icon = Icons.Rounded.DownloadDone,
+                        title = automixModelTitle,
+                        subtitleContent = {
+                            SubtitleWithAction(
+                                stringResource(R.string.automix_model_ready, modelMb),
+                                stringResource(R.string.delete),
+                                actionColor = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                        onClick = { confirmDeleteAutomixModel = true },
+                        trailing = {},
+                    )
+                    AutomixModels.State.Missing -> SettingsRow(
+                        icon = Icons.Rounded.Download,
+                        title = automixModelTitle,
+                        subtitleContent = {
+                            SubtitleWithAction(
+                                stringResource(R.string.automix_model_missing),
+                                stringResource(R.string.automix_model_download, modelMb),
+                            )
+                        },
+                        onClick = AutomixModels::download,
+                        trailing = {},
+                    )
+                }
+            }
+            val automixPerformanceTitle = stringResource(R.string.automix_performance)
+            row(automixPerformanceTitle, "automix", "cpu", "battery") {
+                SettingsRow(
+                    icon = Icons.Rounded.Tune,
+                    title = automixPerformanceTitle,
+                    subtitle = stringResource(R.string.automix_performance_subtitle),
+                    value = automixPerformance.localizedLabel(),
+                    onClick = { pickingAutomixPerformance = true },
                 )
             }
             val skipSilenceTitle = stringResource(R.string.skip_silence)
@@ -2054,6 +2166,37 @@ fun SettingsScreen(
         )
     }
 
+    // Deleting also turns Automix off: left on, its next analysis pass would
+    // simply download the model again.
+    if (confirmDeleteAutomixModel) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAutomixModel = false },
+            title = { Text(stringResource(R.string.automix_model_delete_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.automix_model_delete_warning,
+                        (AutomixModels.totalBytes / 1_000_000).toInt(),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteAutomixModel = false
+                    AppSettings.setSmartFadeEnabled(false)
+                    AutomixModels.delete()
+                }) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteAutomixModel = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
 }
 
 /** "3 months of listening" 鈥� the unit a backup is actually measured in. */
@@ -2709,6 +2852,8 @@ internal fun SettingsSubRow(
     onCheckedChange: (Boolean) -> Unit,
     badge: String? = null,
     subtitle: String? = null,
+    titleMaxLines: Int = 1,
+    subtitleEndPadding: Dp = 0.dp,
 ) {
     Row(
         modifier = Modifier
@@ -2717,13 +2862,13 @@ internal fun SettingsSubRow(
             .padding(start = ROW_INSET, end = ROW_INSET, top = 0.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = subtitleEndPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
+                    maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
@@ -2751,6 +2896,31 @@ internal fun SettingsSubRow(
     }
 }
 
+/**
+ * A row's description with what tapping the row does set under it in
+ * [actionColor] — for rows whose action is too long to sit on the right.
+ */
+@Composable
+private fun SubtitleWithAction(
+    subtitle: String,
+    action: String,
+    actionColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 5,
+    )
+    Text(
+        text = action,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        color = actionColor,
+        maxLines = 1,
+    )
+}
+
 /** Marks the connection whose ceiling is actually in force right now. */
 @Composable
 internal fun Badge(text: String) {
@@ -2773,248 +2943,6 @@ internal fun Chevron() {
         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = Modifier.size(20.dp),
     )
-}
-
-/**
- * Song transitions as Apple Music lays it out: the switch, then, while it is
- * on, the two styles with a check on the one in use, then what that style
- * needs: the Crossfade length, or the CPU budget Automix's analysis runs on.
- *
- * The rows under the switch expand and collapse with it rather than popping
- * in, since they push the rest of the card around; with Reduce animation on
- * they simply appear, like every other row that depends on a switch.
- */
-@Composable
-private fun SongTransitionsRows(
-    transitions: SongTransitions,
-    automixPerformance: AutomixPerformanceMode,
-    onAutomixPerformance: () -> Unit,
-    reduceAnimation: Boolean,
-) {
-    SettingsRow(
-        // The wave the crossfade slider always wore; the crossfade glyph itself
-        // marks the Crossfade style below, as each style carries its own.
-        icon = Icons.Rounded.Waves,
-        title = stringResource(R.string.song_transitions),
-        subtitle = stringResource(R.string.crossfade_subtitle),
-        trailing = {
-            Switch(
-                checked = transitions.enabled,
-                onCheckedChange = AppSettings::setSongTransitionsEnabled,
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    checkedBorderColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        },
-        onClick = { AppSettings.setSongTransitionsEnabled(!transitions.enabled) },
-    )
-    AnimatedVisibility(
-        visible = transitions.enabled,
-        enter = if (reduceAnimation) EnterTransition.None else fadeIn(tween(160)) + expandVertically(tween(220)),
-        exit = if (reduceAnimation) ExitTransition.None else fadeOut(tween(120)) + shrinkVertically(tween(180)),
-    ) {
-        Column(if (reduceAnimation) Modifier else Modifier.animateContentSize(tween(180))) {
-            TransitionStyleRow(
-                icon = Icons.Rounded.AutoAwesome,
-                title = stringResource(R.string.automix),
-                subtitle = stringResource(R.string.automix_enabled_subtitle),
-                selected = transitions.style == SongTransitionStyle.AUTOMIX,
-                onSelect = { AppSettings.setSongTransitionStyle(SongTransitionStyle.AUTOMIX) },
-            )
-            RowDivider()
-            TransitionStyleRow(
-                icon = Icons.Rounded.Tune,
-                title = stringResource(R.string.crossfade),
-                subtitle = stringResource(R.string.crossfade_style_subtitle),
-                selected = transitions.style == SongTransitionStyle.CROSSFADE,
-                onSelect = { AppSettings.setSongTransitionStyle(SongTransitionStyle.CROSSFADE) },
-            )
-            RowDivider()
-            TransitionStyleRow(
-                icon = Icons.Rounded.GraphicEq,
-                title = "Rise",
-                subtitle = "Resonant high-pass riser build-up into incoming drop",
-                selected = transitions.style == SongTransitionStyle.RISE,
-                onSelect = { AppSettings.setSongTransitionStyle(SongTransitionStyle.RISE) },
-            )
-            RowDivider()
-            val smartFlowEnabled by AppSettings.smartFlowEnabled.collectAsStateWithLifecycle()
-            SettingsRow(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Smart Flow",
-                subtitle = "Order upcoming tracks by BPM, Camelot harmonic key, and energy for seamless transitions",
-                trailing = {
-                    Switch(
-                        checked = smartFlowEnabled,
-                        onCheckedChange = AppSettings::setSmartFlowEnabled,
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    )
-                },
-                onClick = { AppSettings.setSmartFlowEnabled(!smartFlowEnabled) },
-            )
-            RowDivider()
-            when (transitions.style) {
-                SongTransitionStyle.AUTOMIX -> {
-                    val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
-                    SettingsSubRow(
-                        title = stringResource(R.string.automix_art_transition),
-                        subtitle = stringResource(R.string.automix_art_transition_subtitle),
-                        checked = artwork.artTransition,
-                        onCheckedChange = AppSettings::setAutoMixArtTransition,
-                    )
-                    SettingsSubRow(
-                        title = stringResource(R.string.automix_mini_art_transition),
-                        subtitle = stringResource(R.string.automix_mini_art_transition_subtitle),
-                        checked = artwork.miniPlayerTransition,
-                        onCheckedChange = AppSettings::setAutoMixMiniPlayerTransition,
-                    )
-                    RowDivider()
-                    val mixOnNewPlaylists by AppSettings.mixEnableOnNewPlaylists.collectAsStateWithLifecycle()
-                    val defaultBars by AppSettings.mixDefaultLengthBars.collectAsStateWithLifecycle()
-                    val beatmatching by AppSettings.mixDefaultBeatmatching.collectAsStateWithLifecycle()
-
-                    SettingsRow(
-                        icon = Icons.Rounded.PlaylistAddCheck,
-                        title = stringResource(R.string.mix_enable_on_new),
-                        subtitle = stringResource(R.string.mix_enable_on_new_subtitle),
-                        trailing = {
-                            Switch(
-                                checked = mixOnNewPlaylists,
-                                onCheckedChange = AppSettings::setMixEnableOnNewPlaylists,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                    checkedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                            )
-                        },
-                        onClick = { AppSettings.setMixEnableOnNewPlaylists(!mixOnNewPlaylists) },
-                    )
-                    RowDivider()
-                    SettingsRow(
-                        icon = Icons.Rounded.Straighten,
-                        title = stringResource(R.string.mix_default_length),
-                        subtitle = stringResource(R.string.mix_default_length_subtitle),
-                        value = stringResource(R.string.mix_bars_count, defaultBars),
-                        onClick = {
-                            val nextBars = when (defaultBars) {
-                                2 -> 4
-                                4 -> 8
-                                8 -> 16
-                                else -> 2
-                            }
-                            AppSettings.setMixDefaultLengthBars(nextBars)
-                        },
-                    )
-                    RowDivider()
-                    SettingsRow(
-                        icon = Icons.Rounded.Speed,
-                        title = stringResource(R.string.mix_beatmatch_default),
-                        subtitle = stringResource(R.string.mix_beatmatch_default_subtitle),
-                        trailing = {
-                            Switch(
-                                checked = beatmatching,
-                                onCheckedChange = AppSettings::setMixDefaultBeatmatching,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                    checkedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                            )
-                        },
-                        onClick = { AppSettings.setMixDefaultBeatmatching(!beatmatching) },
-                    )
-                    RowDivider()
-                    SettingsRow(
-                        icon = Icons.Rounded.Tune,
-                        title = stringResource(R.string.automix_performance),
-                        subtitle = stringResource(R.string.automix_performance_subtitle),
-                        value = automixPerformance.localizedLabel(),
-                        onClick = onAutomixPerformance,
-                    )
-                }
-                else -> SliderRow(
-                    icon = null,
-                    title = stringResource(R.string.crossfade_duration),
-                    value = stringResource(R.string.seconds_short, transitions.crossfadeSeconds),
-                    sliderValue = transitions.crossfadeSeconds.toFloat(),
-                    onSliderValue = { AppSettings.setCrossfadeDuration(it.roundToInt()) },
-                    valueRange = SongTransitions.MIN_CROSSFADE_SECONDS.toFloat()..
-                        SongTransitions.MAX_CROSSFADE_SECONDS.toFloat(),
-                    // One stop per whole second between the two ends.
-                    steps = SongTransitions.MAX_CROSSFADE_SECONDS - SongTransitions.MIN_CROSSFADE_SECONDS - 1,
-                    startLabel = stringResource(R.string.seconds_short, SongTransitions.MIN_CROSSFADE_SECONDS),
-                    endLabel = stringResource(R.string.seconds_short, SongTransitions.MAX_CROSSFADE_SECONDS),
-                )
-            }
-        }
-    }
-}
-
-/**
- * One of the two styles under Song transitions: its glyph, what it is called,
- * what it does, and a check on the one in use, the same mark the quality
- * sheets put on theirs. Laid out like [SettingsRow], glyph slot and all, so
- * its text lines up with every other row in the card; only the trailing check
- * and the radio-button semantics set it apart.
- */
-@Composable
-private fun TransitionStyleRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = {
-                    if (!selected) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect()
-                    }
-                },
-            )
-            .heightIn(min = 52.dp)
-            .padding(horizontal = ROW_INSET, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.size(ICON_SIZE),
-        )
-        Spacer(Modifier.width(ICON_GAP))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (selected) {
-            Spacer(Modifier.width(12.dp))
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
 }
 
 /** A continuous setting: label and current value on one line, track beneath. */

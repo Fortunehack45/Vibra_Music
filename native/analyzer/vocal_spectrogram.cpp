@@ -3,11 +3,11 @@
  * front end this file is adapted from almost unchanged.
  *
  * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (Siren Music adaptation)
+ * Copyright (C) 2026 Kushagra Singh (Vibra Music adaptation)
  *
  * Orchard's original source is licensed under the GNU Affero General Public
  * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into Siren Music -- a work licensed under the GNU General Public
+ * here into Vibra Music -- a work licensed under the GNU General Public
  * License, version 3 or later -- and remains itself governed by the AGPLv3
  * as part of that combination.
  *
@@ -26,7 +26,7 @@
 #include <complex>
 #include <vector>
 
-namespace siren::smart {
+namespace vibra::smart {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -134,4 +134,4 @@ VocalSpectrogram ComputeVocalSpectrogram(
   return result;
 }
 
-}  // namespace siren::smart
+}  // namespace vibra::smart

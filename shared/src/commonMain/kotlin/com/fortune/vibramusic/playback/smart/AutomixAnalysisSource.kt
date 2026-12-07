@@ -1,4 +1,4 @@
-﻿package com.fortune.vibramusic.playback.smart
+package com.fortune.vibramusic.playback.smart
 
 /**
  * Keeps Automix analysis on the canonical YouTube Opus rendition.
